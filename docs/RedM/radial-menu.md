@@ -1162,3 +1162,23 @@ TriggerClientEvent("jo_radial:client:showMenu", source, false) -- Close the menu
 :::tip
 If you want to control the menu **only** through exports or events, set `Config.openKey = false` to disable the manual keybind.
 :::
+
+### Filters
+
+#### <Badge type="client" text="Client" /> canUseEmote
+
+Controls whether the player can play or stop an emote from the radial menu or a hotkey.
+
+```lua
+-- @param canUse - boolean false if the player is hogtied, being hogtied or lassoed
+-- @param ped - integer player ped
+-- @param action - string "play" or "stop"
+-- @param emote - table|nil emote entry from Config.emotes (nil when action is "stop")
+-- @param category - string|nil emote category, for example "Dances" (nil when action is "stop")
+-- @return boolean true to allow the action
+exports.jo_radial:registerFilter("canUseEmote", function(canUse, ped, action, emote, category)
+    if not canUse then return false end -- Keep the built-in restrictions
+    -- Add your own conditions here
+    return true
+end)
+```
