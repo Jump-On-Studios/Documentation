@@ -129,7 +129,7 @@ Citizens can also be shared globally or per station. Station modes need the MDT 
 
 ## 4. For developers
 
-Register hooks from another resource with the `jo_mdt` exports, or from `overwriteConfig.lua` with `jo.hook`. Server hooks receive `source`, the server ID of the player.
+Register hooks from another resource with the `jo_mdt` exports, or from a file of `config/custom/` with `jo.hook`. Server hooks receive `source`, the server ID of the player.
 
 ### Actions
 
@@ -378,7 +378,7 @@ end)
 
 #### Restrict the MDT to some jobs
 
-Add this code at the end of `overwriteConfig.lua`. Players without one of these jobs can't open the MDT or read, save or delete anything.
+Create a file `config/custom/jobLock.lua` with this code. Players without one of these jobs can't open the MDT or read, save or delete anything.
 
 ```lua
 if IsDuplicityVersion() then
