@@ -320,6 +320,8 @@ Once you own a house, you can use its features and customize its interior.
 3. You'll be teleported inside your private shell instance
 4. Inside the shell, use the entrance prompts to open the interior menu or leave the house
 
+When `Config.enableKeyMode` is `true`, entering requires a valid key of the house in your inventory, **owner included**, unless the house is open to `Everyone`.
+
 
 **For <Badge type="tip" text="MLO houses" /> and <Badge type="tip" text="Zone houses" />:**
 
@@ -332,7 +334,8 @@ Once you own a house, you can use its features and customize its interior.
 4. If you are close to an eligible registered door, you can also use the quick door prompt (default: ENTER) to directly open or close the nearest door without opening the menu
 5. The quick door prompt label automatically switches between "Open door" and "Close door"
 6. Door states are synchronized between players
-7. Access to `MLO` / `Zone` doors depends on ownership, accessibility mode, access list permissions and `Config.enableKeyMode`
+7. Access to `MLO` / `Zone` doors depends on ownership, accessibility mode, access list and `Config.enableKeyMode`. In key mode, a valid key is required to open or close a door, **owner included**, unless the house is open to `Everyone`
+8. In key mode, using the house key item from your inventory near a door of the house also opens or closes it
 :::
 
 ::: tab 🛠️ Build Mode
@@ -341,7 +344,7 @@ Once you own a house, you can use its features and customize its interior.
    - `Shell`: use the interior menu near the entrance from inside the house
    - `MLO` / `Zone`: use the dedicated door menu
 2. Select "Enter build mode"
-3. For `MLO` and `Zone` houses, this option is only shown to eligible players, and it only becomes available while you are physically inside the house bounds
+3. Build mode is available to the owner and to the players allowed to add or edit furniture: players of the access list with the "Can add furniture" or "Can edit furniture" permission, or, in key mode, key holders when the owner gave these permissions to key holders. For `MLO` and `Zone` houses, this option is only shown to eligible players, and it only becomes available while you are physically inside the house bounds
 4. In build mode, you can:
    - Press the "Add Furnitures" key (default: A) to purchase and place furniture
    - Press the "Edit Furnitures" key (default: E) to move, duplicate or delete existing furniture
@@ -373,22 +376,31 @@ The access management options depend on your server's `Config.enableKeyMode` set
     * Can access storage
     * Can access wardrobe
     * Can add furniture
-    * Can edit furniture
-7. Access and permission updates are synchronized immediately for online players, even if they are currently outside the house
+    * Can edit furniture (move and delete; it also allows adding furniture)
+7. Access and permission updates are synchronized immediately for online players, even if they are currently outside or inside the house
+8. Storage and wardrobe permissions apply when the house is set to "List" or "Everyone". With "Only me", only the owner can open them, whatever the access list says
+9. With "Everyone", any player can enter, but only the players of the access list get the storage, wardrobe and furniture permissions you gave them
 
 ---
 
 **When Key Mode is Enabled (`Config.enableKeyMode = true`):**
 1. Open the house menu for your property
 2. Select "Manage my house"
-3. Choose "Manage Access"
-4. Set your access type:
-   - "Anyone with the key": Anyone who has a key to your house can enter
-   - "Everyone": Any player can enter your house and toggle `MLO` / `Zone` doors
-5. Additional key management options:
-   - **Buy new key**: Purchase additional keys to give to other players
-   - **Change lock**: Change your house lock, making all existing keys obsolete (you'll receive a new key)
-6. For owned `MLO` and `Zone` houses, door toggling follows the same key rules: a valid key is required unless the house is set to `Everyone`
+3. Choose "Manage Access" to open the key management menu:
+   - **Who has access**:
+     - "Anyone with a key": anyone holding a valid key of your house can enter
+     - "Everyone": any player can enter your house and toggle `MLO` / `Zone` doors, without a key
+   - **Key holders permissions**: choose what key holders may do, then press "Save":
+     * Can access storage
+     * Can access wardrobe
+     * Can add furniture
+     * Can edit furniture (move and delete; it also allows adding furniture)
+   - **Buy a new key**: purchase an additional key to give to another player (`Config.newKeyPrice`)
+   - **Change lock**: every existing key of the house stops working, **yours included**. Buy a new key afterwards to enter again (`Config.changeLockPrice`)
+4. All the keys of a house are identical, so the key holders permissions apply to every player holding a key. By default, key holders can open the storage and the wardrobe, and cannot place or edit furniture
+5. Permission changes apply immediately, even to key holders who are inside the house
+6. As the owner, you always keep your rights on the house (management, storage, wardrobe, build mode), even without a key. A key is still needed to enter and to toggle `MLO` / `Zone` doors, unless the house is set to `Everyone`
+7. Houses created before key mode was enabled keep their previous access setting: "Only me" and "List" both behave as "Anyone with a key"
 
 If an access or permission change is invalid or not allowed, the player receives an error notification.
 :::
@@ -433,8 +445,9 @@ When `Config.enableKeyMode = true`, house access is tied to a **physical key ite
 
 -   **Ownership:** Players receive a key in their inventory upon purchasing a house.
 -   **Sharing:** Owners can buy additional keys to give to friends or other players.
--   **Security:** An owner can **change the locks** at any time. This action makes all previously issued keys for that house obsolete and provides the owner with a new one.
--   **Requirement:** A player **must** have the corresponding key in their inventory to enter the house. For owned `MLO` and `Zone` houses, the same rule also applies to door toggling unless the house accessibility is set to `Everyone`.
+-   **Permissions:** All the keys of a house are identical. The owner chooses what key holders may do (access storage, access wardrobe, add furniture, edit furniture) from the "Key holders permissions" menu. By default, key holders can access the storage and the wardrobe.
+-   **Security:** An owner can **change the locks** at any time. This action makes all previously issued keys for that house obsolete, the owner's included: the owner then buys a new key.
+-   **Requirement:** A player **must** have the corresponding key in their inventory to enter the house, owner included. For owned `MLO` and `Zone` houses, the same rule also applies to door toggling. Houses set to `Everyone` need no key.
 
 ---
 
@@ -449,7 +462,7 @@ When `Config.enableKeyMode = false`, access is managed digitally through an in-g
     -   Can access wardrobe
     -   Can add furniture
     -   Can edit furniture
--   **Requirement:** Players on the access list can enter without needing any specific item. On `MLO` and `Zone` houses, the same access rules also govern the door menu and quick door prompt.
+-   **Requirement:** Players on the access list can enter without needing any specific item when the house is set to "List". On `MLO` and `Zone` houses, the same access rules also govern the door menu and quick door prompt.
 :::
 
 ## 3. Interiors Shells Gallery
@@ -963,6 +976,18 @@ exports.jo_housing:registerAction('houseWardrobeOpened', function(source, house)
 end)
 
 
+
+#### <Badge type="server" text="Server" /> keyHoldersPermissionsChanged
+Triggered when the owner changes the key holders permissions of a house (key mode only).
+
+```lua
+-- @param source - serverID of the house owner
+-- @param house - the house object
+-- @param permissions - table of the new permissions (storage, wardrobe, addFurnitures, editFurnitures)
+exports.jo_housing:registerAction('keyHoldersPermissionsChanged', function(source, house, permissions)
+    -- Your code here
+end)
+```
 
 #### <Badge type="server" text="Server" /> knockedOnHouse
 Triggered when someone knocks on a house door.
@@ -1516,6 +1541,19 @@ exports.jo_housing:registerFilter('canUpdateAccessibility', function(canUpdate, 
 end)
 ```
 
+
+#### <Badge type="server" text="Server" /> canUpdateKeyHoldersPermissions
+Controls who can update the key holders permissions of a house (key mode only).
+
+```lua
+-- @param canUpdate - boolean indicating if the action is allowed by default (only the owner)
+-- @param source - serverID of the player making the changes
+-- @param houseId - ID of the house
+-- @param permissions - table of the new permissions (storage, wardrobe, addFurnitures, editFurnitures)
+exports.jo_housing:registerFilter('canUpdateKeyHoldersPermissions', function(canUpdate, source, houseId, permissions)
+    return canUpdate
+end)
+```
 
 #### <Badge type="server" text="Server" /> canUpdatePlayerPermissions
 Controls who can update permissions for a player on a house's access list.
