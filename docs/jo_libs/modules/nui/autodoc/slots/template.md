@@ -13,6 +13,11 @@
 <!-- #endregion client|jo.nui.isLoaded -->
 
 
+<!-- #region client|jo.nui.isReady -->
+
+<!-- #endregion client|jo.nui.isReady -->
+
+
 <!-- #region client|jo.nui.load -->
 
 <!-- #endregion client|jo.nui.load -->

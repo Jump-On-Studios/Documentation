@@ -77,6 +77,38 @@ Type : _boolean_
 
 ---
 
+### jo.nui.isReady()
+
+<!-- @include: ./slots/headers.md#client|jo.nui.isReady -->
+
+A function to know if the page of a nui has finished loading and can receive messages <br>
+
+<!-- @include: ./slots/descriptions.md#client|jo.nui.isReady -->
+
+#### Syntax
+
+```lua
+jo.nui.isReady(uiName)
+```
+
+#### Parameters
+
+`uiName` : _string_
+> The name of the NUI
+>
+
+#### Return Value
+
+Type : _boolean_
+
+> `true` if the page of the nui is loaded
+
+<!-- @include: ./slots/examples.md#client|jo.nui.isReady -->
+
+<!-- @include: ./slots/footers.md#client|jo.nui.isReady -->
+
+---
+
 ### jo.nui.load()
 
 <!-- @include: ./slots/headers.md#client|jo.nui.load -->
