@@ -465,6 +465,44 @@ When `Config.enableKeyMode = false`, access is managed digitally through an in-g
 -   **Requirement:** Players on the access list can enter without needing any specific item when the house is set to "List". On `MLO` and `Zone` houses, the same access rules also govern the door menu and quick door prompt.
 :::
 
+### Lockpicking
+
+Players can pick the lock of a house they cannot open, for burglaries or police raids, in both access modes:
+
+| What | Where | A success |
+| --- | --- | --- |
+| Door of a `Shell` house | `L` prompt next to "Knock on House" | teleports the player inside |
+| Door of an `MLO` or `Zone` house | "Lockpick the door" in the door menu, when the door is closed | opens the door, which stays open |
+| Storage | `L` prompt next to "Open Storage", for players without storage access | opens the storage once |
+
+Everything is set in `config/_default.lock/lockpick.lua` (copy it into `config/custom/` to edit it):
+
+```lua
+Config.lockpickItem = "lockpick" -- Item needed to pick a lock, one is removed on each failure (nil: no item needed)
+Config.lockpickKey = "L"         -- Key held to pick a lock
+
+-- Minigame played on the client to pick a lock. Return true when the lock is picked.
+--   house:  the house (HouseClass), ex: house.id, house:getName()
+--   target: "door" or "storage"
+Config.lockpickMinigame = function(house, target)
+    return jo.minigame.lockpick() == "success"
+end
+```
+
+The lockpick minigame of jo_libs is used by default. To use your own, replace the content of `Config.lockpickMinigame` and return `true` on success:
+
+```lua
+Config.lockpickMinigame = function(house, target)
+    return exports["my_minigames"]:lockpick(target == "storage" and "hard" or "normal") == true
+end
+```
+
+By default everyone may try. Use the [`canLockpickDoors`](#canlockpickdoors) and [`canLockpickStorage`](#canlockpickstorage) filters to restrict it (job, cooldown, lawmen online...), and the [`houseLockpicked`](#houselockpicked) action to react to each attempt (police alert, logs...).
+
+:::warning
+The minigame runs on the player's computer: the server cannot check its result. It does check who may try, the item, and that each attempt opens one door or storage only once.
+:::
+
 ## 3. Interiors Shells Gallery
 
 Browse through all available interior options for the Shell houses.
@@ -840,6 +878,22 @@ Triggered when a house lock is changed.
 -- @param success - boolean indicating if lock change was successful
 exports.jo_housing:registerAction('houseLockChanged', function(source, house, price, priceIndex, success)
     -- Your code here
+end)
+```
+
+#### <Badge type="server" text="Server" /> houseLockpicked
+Triggered at the end of each lockpick attempt, success or failure (a canceled minigame is a failure). On a failure, one `Config.lockpickItem` has already been removed.
+
+```lua
+-- @param source - serverID of the player
+-- @param house - the house object
+-- @param target - "door" or "storage"
+-- @param success - boolean, true when the lock was picked
+exports.jo_housing:registerAction('houseLockpicked', function(source, house, target, success)
+    if success then
+        -- ex: alert the police
+        TriggerEvent("my_dispatch:alert", "Burglary at " .. house:getName())
+    end
 end)
 ```
 
@@ -1279,7 +1333,7 @@ end)
 ```
 
 #### <Badge type="server" text="Server" /> canEnterHouse
-Controls who can enter a house.
+Controls who can enter a house. By default: the owner, the access list when the house is set to "List", everyone when it is set to "Everyone" (a key in key mode), a player let in after knocking, or after picking the lock. Only houses without owner can be visited.
 Door toggling for owned `MLO` and `Zone` houses is handled separately by `canToggleHouseDoor`.
 
 ```lua
@@ -1325,6 +1379,32 @@ Controls who can list a house for resale.
 -- @param houseId - ID of the house
 exports.jo_housing:registerFilter('canListHouseForResale', function(canList, source, houseId)
     return canList
+end)
+```
+
+#### <Badge type="server" text="Server" /> canLockpickDoors
+Controls who can start picking the lock of a house door (`Shell` entrance, `MLO` or `Zone` door). Everyone by default. The house must have an owner and the player must hold `Config.lockpickItem`, whatever the filter returns.
+
+```lua
+-- @param canLockpick - boolean indicating if the action is allowed by default
+-- @param source - serverID of the player
+-- @param houseId - ID of the house
+exports.jo_housing:registerFilter('canLockpickDoors', function(canLockpick, source, houseId)
+    -- ex: forbid the lockpick to a job
+    if jo.framework:getJob(source) == "doctor" then return false end
+    return canLockpick
+end)
+```
+
+#### <Badge type="server" text="Server" /> canLockpickStorage
+Controls who can start picking the lock of a house storage. Everyone by default. The house must have an owner and a storage, and the player must hold `Config.lockpickItem`, whatever the filter returns.
+
+```lua
+-- @param canLockpick - boolean indicating if the action is allowed by default
+-- @param source - serverID of the player
+-- @param houseId - ID of the house
+exports.jo_housing:registerFilter('canLockpickStorage', function(canLockpick, source, houseId)
+    return canLockpick
 end)
 ```
 
