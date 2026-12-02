@@ -475,12 +475,11 @@ Players can pick the lock of a house they cannot open, for burglaries or police 
 | Door of an `MLO` or `Zone` house | "Lockpick the door" in the door menu, when the door is closed | opens the door, which stays open |
 | Storage | `L` prompt next to "Open Storage", for players without storage access | opens the storage once |
 
-Everything is set in `config/_default.lock/lockpick.lua` (copy it into `config/custom/` to edit it):
+Everything is set in `config/_default.lock/lockpick.lua` (copy it into `config/custom/` to edit it), except the key: `Config.keys.lockpick` in `keys.lua` (`L` by default):
 
 ```lua
 Config.enableLockpick = true    -- false: no lockpicking at all (prompts hidden, the server refuses every attempt)
 Config.lockpickItem = "lockpick" -- Item needed to pick a lock, one is removed on each failure (nil: no item needed)
-Config.lockpickKey = "L"         -- Key held to pick a lock
 
 -- Minigame played on the client to pick a lock. Return true when the lock is picked.
 --   house:  the house (HouseClass), ex: house.id, house:getName()
