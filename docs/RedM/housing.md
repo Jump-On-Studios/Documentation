@@ -478,6 +478,7 @@ Players can pick the lock of a house they cannot open, for burglaries or police 
 Everything is set in `config/_default.lock/lockpick.lua` (copy it into `config/custom/` to edit it):
 
 ```lua
+Config.enableLockpick = true    -- false: no lockpicking at all (prompts hidden, the server refuses every attempt)
 Config.lockpickItem = "lockpick" -- Item needed to pick a lock, one is removed on each failure (nil: no item needed)
 Config.lockpickKey = "L"         -- Key held to pick a lock
 
