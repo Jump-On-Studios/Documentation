@@ -3,927 +3,791 @@ outline: [2,4]
 ---
 
 # :house: Housing
-Documentation related to the jo_housing script.
+
+Documentation related to the `jo_housing` script.
+
+Players buy or rent houses, furnish them, share them with other players and pay an optional recurring tax. Three kinds of houses can be created in game: **Shell** houses (a ready-made interior spawned for the player), **MLO** houses (an existing game interior with its doors) and **Zone** houses (an area drawn on the map).
 
 <BuyScript script="redm/housing" />
 
-::: details Preview
-<iframe width="560" height="315" src="https://www.youtube.com/embed/1A_ubufvh80?si=Vrw1RxNKarTFS2_6" title="RedM - Housing" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+## 1. Installation
+
+`jo_housing` works on all frameworks compatible with `jo_libs` ([the list](/jo_libs/modules/framework-bridge/#compatible-frameworks)). It requires `jo_libs` 2.17.0 or later and [oxmysql](https://overextended.dev/oxmysql).
+
+To install `jo_housing`:
+
+1. Download the latest [`jo_libs`](https://github.com/Jump-On-Studios/RedM-jo_libs/releases/latest/download/jo_libs.zip) release.
+2. Unzip it and place the `jo_libs` folder in your resources folder.
+3. Download `jo_housing` from your [account](https://jumpon-studios.com/account).
+4. Unzip it and place **both** `jo_housing` **and** `jo_housing_interiors` in your resources folder.
+5. Start the resources in this order in your `server.cfg` (`jo_housing_interiors` is started automatically as a dependency of `jo_housing`):
+
+```cfg
+ensure oxmysql
+ensure jo_libs
+ensure jo_housing
+```
+
+:::tip 💡 No SQL file
+The script creates and updates all its database tables on startup.
 :::
 
-## 1. Installation
-jo_housing works on all frameworks compatible with jo_libs ([the list](/jo_libs/modules/framework-bridge/#compatible-frameworks)).
+### Items
 
-To install jo_housing :
-- Download the library: [jo_libs](https://github.com/Jump-On-Studios/RedM-jo_libs/releases/latest/download/jo_libs.zip)
-- Unzip the folder and drop it in your resource folder
-- Download jo_housing from your [account](https://jumpon-studios.com/account)
-- Unzip the folder and drop both `jo_housing` **AND** `jo_housing_interiors` in your resource folder
-- Add those two ensure in your server.cfg :
-  - `ensure jo_libs`
-  - `ensure jo_housing` (`jo_housing_interiors` will be automatically ensured)
-- This script uses the [raw keys](/jo_libs/modules/raw-keys/) module, if you have any problem with the prompts you should [set the keyboard layout](/jo_libs/modules/raw-keys/client#setting-keyboard-layout)
-- If you want to use [house key item](#items-and-pricing), **you must add House Key Item** in your inventory: 
+Two items may be needed in your inventory:
+
+- `house_key`: only if you enable the [key mode](#key-mode-or-access-list) (`Config.enableKeyMode`).
+- `lockpick`: needed to [pick a lock](#_3-lockpicking), one is removed on each failure. Lockpicking is enabled by default. Many servers already have this item. Set `Config.lockpickItem = nil` to let players lockpick without any item, or `Config.enableLockpick = false` to remove lockpicking.
 
 :::: tabs
 
-::: tab Example : VORP Framework
-Add this item configuration into your `items` database table:
-```SQL
+::: tab Example: VORP Framework
+Add the missing items to your `items` database table:
+
+```sql
 INSERT INTO `items` (`item`, `label`, `limit`, `can_remove`, `type`, `usable`, `groupId`, `desc`, `weight`)
 VALUES ('house_key', 'House key', '10', '1', 'item_standard', '0', '1', 'A house key', '0.10');
+
+INSERT INTO `items` (`item`, `label`, `limit`, `can_remove`, `type`, `usable`, `groupId`, `desc`, `weight`)
+VALUES ('lockpick', 'Lockpick', '5', '1', 'item_standard', '0', '1', 'A handy tool used for picking locks', '0.25');
 ```
 :::
 
-::: tab Example : RSG Framework V2
-Add this item configuration to your RSG `items` file:
+::: tab Example: RSG Framework V2
+Add the missing items to your RSG `items` file:
+
 ```lua
-house_key = { 
-    name = "house_key", 
-    label = "A house key", 
-    weight = 0, 
-    type = "item", 
-    image = "your_key_image.png", 
-    unique = true, 
-    useable = false, 
-    shouldClose = false, 
-    description = "A house key" 
-}
+house_key = {
+    name = "house_key",
+    label = "A house key",
+    weight = 0,
+    type = "item",
+    image = "your_key_image.png",
+    unique = true,
+    useable = false,
+    shouldClose = false,
+    description = "A house key"
+},
+lockpick = {
+    name = "lockpick",
+    label = "Lockpick",
+    weight = 250,
+    type = "item",
+    image = "your_lockpick_image.png",
+    unique = false,
+    useable = false,
+    shouldClose = false,
+    description = "A handy tool used for picking locks"
+},
 ```
 :::
 
 ::::
 
-Congratulation, the **Housing** script is ready to be used!
-:::warning
-Be sure you have [oxmysql](https://overextended.dev/oxmysql) ensure in your server.cfg
+### Integrations to connect
+
+:::danger 🔗 Stable, wagon and wardrobe
+**Stable, wagon and wardrobe** are not included. Connect them to your other scripts with `Config.openStable`, `Config.openWagon` and `Config.openWardrobe`: see [Connect wardrobe, stable and wagon](#connect-wardrobe-stable-and-wagon).
 :::
-:::tip 💡 No SQL File
-The script automatically creates all necessary database tables during its first startup
-:::
-:::danger 🔗 Script requirements
-**Stable, Wagon and Wardrobe** are not included. You have to link them with your other scripts.
-:::
+
+The prompts use the [raw keys](/jo_libs/modules/raw-keys/) module. If a prompt does not react, [set the keyboard layout](/jo_libs/modules/raw-keys/client#setting-keyboard-layout).
 
 ## 2. Usage
 
-### Create / Update / Delete houses
-
-The housing system provides an admin interface to manage properties on your server.
-
-> [!NOTE] 
-> `jo_housing` supports three distinct types of properties: MLOs, Zones and Shells. MLO and Zone houses are physically part of the game world, so they now share the same outside flow for buying, door interactions, inside/outside detection and build mode. In contrast, Shell houses use pre-defined propset interiors that exist separately from the main map. When a player enters a Shell house, they are teleported from the front door to an instance of the interior, which the script spawns on demand.
-
-:::tip 🔒 Permission Control (By job, grade,etc.)
-By default, any player can use the `/houseManager` command to create and manage houses.  
-You can restrict access by using the [`canUseHouseManagerCommand`](#canusehousemanagercommand) filter to implement your own permission system.
-:::
-
-:::: tabs
-
-::: tab 🔨 Creating a Shell House
-
-1. Use the command `/houseManager` to open the housing management menu
-2. Select **Create a new house**, then choose the `Shell` type
-3. Fill in the house details :
-   - **Name**: Give your house a descriptive name
-   - **Category**: Choose from available interior categories (Houses, Shacks, Manors, etc.)
-   - **Rooms Amount**: Select the number of rooms for your chosen category
-   - **Interior**: Pick a specific interior
-   - **Shell Location**: Place the interior shell in the world
-   - **Front Door Location**: Move the entrance marker
-   - **Contract Type**: Choose between one-time sale or rent
-     - If rent: Select daily or weekly rent periods
-   - **Price**: Set a `jo.pricing` price group. Payment options can use money, gold, role currency or items, and multiple alternatives can be combined with `OR`
-   - **House Tax**: For sale houses only, enable recurring tax and configure its price group and period in days
-   - **Features**:
-     - **Stable**: Enable/disable horse storage
-       - Stable Location: Place the stable interaction marker
-       - Stable Spawn Location: Place where horses will spawn
-     - **Storage**: Enable/disable item storage with weight/slot limits
-     - **Wagon**: Enable/disable wagon storage  
-       - Wagon Location: Place the wagon interaction marker
-       - Wagon Spawn Location: Place where wagons will spawn
-     - **Dressing Room**: Enable/disable wardrobe functionality
-
-4. **Visit Mode**: Press the visit mode key (default: R) to preview the interior
-5. **Validation**: All required fields must be completed:
-   - House name cannot be empty
-   - Front door location must be set
-   - Valid interior must be selected
-   - Shell location must be placed
-   - If stable enabled: Both stable location and spawn location required
-   - If wagon enabled: Both wagon location and spawn location required
-   - Prices must be non-negative
-6. Press the "Create House" key when all requirements are met
-
-
-
-> [!TIP] 💡 Multiple houses on the same location
-> If you create multiple houses with the same front door location, all will be merged into one location menu. This allows you to virtually create 'buildings' with multiple flats with only one entry!
-
-:::
-
-::: tab 🔨 Creating a MLO House
-1. Use the command `/houseManager` to open the housing management menu
-2. Select **Create a new house**, then choose the `MLO` type
-3. Fill in the house details :
-   - **Name**: Give your house a descriptive name
-   - **Interior**: Go inside the house you want to create and press `Enter` to set the interior
-   - **Add doors**: While hovering this item, you can walk around the house and register the various doors. Each door you add will be treated as an access point for the property, showing the interaction prompt and marker (if enabled) when a player gets close. These registered doors are also used by the dedicated outside door menu and the quick open / close prompt.
-   - **Contract Type**: Choose between one-time sale or rent
-     - If rent: Select daily or weekly rent periods
-   - **Price**: Set a `jo.pricing` price group. Payment options can use money, gold, role currency or items, and multiple alternatives can be combined with `OR`
-   - **House Tax**: For sale houses only, enable recurring tax and configure its price group and period in days
-   - **Features**:
-     - **Stable**: Enable/disable horse storage
-       - Stable Location: Place the stable interaction marker
-       - Stable Spawn Location: Place where horses will spawn
-     - **Storage**: Enable/disable item storage with weight/slot limits
-     - **Wagon**: Enable/disable wagon storage  
-       - Wagon Location: Place the wagon interaction marker
-       - Wagon Spawn Location: Place where wagons will spawn
-     - **Dressing Room**: Enable/disable wardrobe functionality
-
-4. **Validation**: All required fields must be completed:
-   - House name cannot be empty
-   - House interior must be set
-   - At least one door must be registered
-   - If stable enabled: Both stable location and spawn location required
-   - If wagon enabled: Both wagon location and spawn location required
-   - Prices must be non-negative
-5. Press the "Create House" key when all requirements are met (you'll need to go outside the house first)
-:::
-
-::: tab 🔨 Creating a Zone House
-1. Use the command `/houseManager` to open the housing management menu
-2. Select **Create a new house**, then choose the `Zone` type
-3. Fill in the house details :
-   - **Name**: Give your house a descriptive name
-   - **Zone**: Use the zone creator to add points and define the "inside" zone. This same zone is later reused for inside / outside checks, build mode safety and furniture placement validation.
-   - **Add doors**: While hovering this item, you can walk around the house and register the various doors. Each door you add will be treated as an access point for the property, showing the interaction prompt and marker (if enabled) when a player gets close. These registered doors are also used by the dedicated outside door menu and the quick open / close prompt.
-   - **Contract Type**: Choose between one-time sale or rent
-     - If rent: Select daily or weekly rent periods
-   - **Price**: Set a `jo.pricing` price group. Payment options can use money, gold, role currency or items, and multiple alternatives can be combined with `OR`
-   - **House Tax**: For sale houses only, enable recurring tax and configure its price group and period in days
-   - **Features**:
-     - **Stable**: Enable/disable horse storage
-       - Stable Location: Place the stable interaction marker
-       - Stable Spawn Location: Place where horses will spawn
-     - **Storage**: Enable/disable item storage with weight/slot limits
-     - **Wagon**: Enable/disable wagon storage  
-       - Wagon Location: Place the wagon interaction marker
-       - Wagon Spawn Location: Place where wagons will spawn
-     - **Dressing Room**: Enable/disable wardrobe functionality
-
-4. **Validation**: All required fields must be completed:
-   - House name cannot be empty
-   - House zone must be set
-   - At least one door must be registered
-   - If stable enabled: Both stable location and spawn location required
-   - If wagon enabled: Both wagon location and spawn location required
-   - Prices must be non-negative
-5. Press the "Create House" key when all requirements are met (you'll need to go outside the house first)
-:::
-
-
-::: tab ✏️ Updating a House
-**Updating a House:**
-1. Use the command `/houseManager` to open the housing management menu
-2. Select "Manage houses"
-3. Choose the house you want to modify
-4. Press the "Edit House" prompt key (default: E)
-5. **Edit Mode Restrictions**:
-   -   <Badge type="tip" text="Shell houses" /> : Category, rooms amount, interior type and house type cannot be changed
-   - <Badge type="tip" text="MLO houses" /> : House type and interior cannot be changed
-   - <Badge type="tip" text="Zone houses" /> : House type cannot be changed
-   - All other properties can be modified
-   - Visit mode is available to preview changes
-6. Modify any editable house details as needed
-7. Press "Update House" to save your changes (only saves if changes were made)
-:::
-
-::: tab 🗑️ Deleting a House
-**Deleting a House:**
-1. Use the command `/houseManager` to open the housing management menu
-2. Select "Manage houses"
-3. Choose the house you want to delete
-4. Press the "Delete House" prompt key (default: X)
-5. The house will be permanently deleted along with all associated data
-:::
-
-::::
-
-
-### Buying a house
-
-Players can purchase or rent available houses throughout your server.
-
-:::: tabs
-
-::: tab 🔍 Finding Available Houses
-**Finding Available Houses:**
-1. Approach a house door with the help of the map blips
-2. Press the front door prompt key (default: E) to open the contextual menu
-3. If several properties share the same entrance, first choose the unit you want to inspect
-:::
-
-::: tab 💰 Purchasing a House
-
-**Purchasing a House:**
-1. For `Shell` houses, the location menu lists the available units at that entrance
-2. For unowned `MLO` and `Zone` houses, the script opens a dedicated buy menu
-3. Available properties will show their sale or rent price
-4. Press the "Buy House" prompt key (default: ENTER) to purchase with money
-5. Alternatively, press the "Buy with Gold" key (default: G) if enabled
-6. For rental properties:
-   - Select the number of days/weeks to rent using the slider
-   - Press the appropriate key to pay with money or gold
-7. Once purchased, the house switches to its owner flow:
-   - `Shell`: shell entry and interior menu flow
-   - `MLO` / `Zone`: dedicated door menu and quick door prompt
-
-:::
-
-::: tab 📅 Rental Information
-**Rental Information:**
-- Rentals must be renewed before they expire
-- The house menu shows your current rental status:
-  - 🟢 Green: Plenty of time remaining
-  - 🟠 Orange: Rent due soon (warning period)
-  - 🔴 Red: Grace period (overdue but not yet evicted)
-- If rent expires beyond the grace period, the house will return to the market
-:::
-
-::: tab 🧾 House Tax
-**House Tax:**
-
-House tax is an optional recurring payment for houses configured as **for sale**. Rental houses are never taxed because they already use the rent lifecycle.
-
-Tax is configured by an administrator when creating or editing a house:
-- **House Tax:** Enable or disable the tax for the sale house
-- **Tax Price:** Price charged for one tax period; multiple payment alternatives are supported
-- **Tax Period:** Number of days covered by one payment
-
-Once a taxed house is owned:
-1. The owner can open the house menu and select **Pay house tax**.
-2. The menu displays the date until which the tax is paid (`Tax Paid Until`).
-3. The owner can pay one or more periods at once, up to the configured advance limit.
-4. Early payments extend the existing paid period. Late payments start from the current date, so missed periods are not charged twice.
-
-The default tax settings are:
-- `50 money` per period
-- `7 days` per period
-- `24 hours` warning period
-- `3 days` grace period after the due date
-- `14 days` maximum paid-ahead balance
-
-The house menu displays the current tax status:
-- 🟢 **Green:** Tax is paid and the due date is not approaching
-- 🟠 **Orange:** Tax is due within the warning period
-- 🔴 **Red:** The due date has passed and the owner is within the grace period
-- **Eviction suspended:** An external filter temporarily prevents eviction
-- **Eviction processed:** The grace period has expired and the house has returned to the market
-
-Tax status is enforced when the resource starts and when relevant house menus are opened. If the grace period expires, the owner is notified when online, occupants are removed, furniture and resale listings are cleared, and the house becomes available again. A new buyer or transferee receives a fresh paid period and never inherits the previous owner's tax debt.
-
-For example, a server can temporarily suspend tax evictions for protected characters or during a server event:
-
-```lua
-exports.jo_housing:registerFilter('canEvictForUnpaidTax', function(canEvict, house, ownerIdentifier, ownerCharId)
-    if exports.your_staff_system:isTaxProtected(ownerIdentifier, ownerCharId) then
-        return false
-    end
-
-    return canEvict
-end)
-```
-:::
-
-
-::::
-
-
-### Using a house
-
-Once you own a house, you can use its features and customize its interior.
-
-:::: tabs
-
-::: tab 🚪 Entering Your House
-**Entering Your House:**
-1. Approach your house's entrance
-
-**For <Badge type="tip" text="Shell houses" /> :**
-
-2. Press the "Enter House" prompt key (default: ENTER)
-3. You'll be teleported inside your private shell instance
-4. Inside the shell, use the entrance prompts to open the interior menu or leave the house
-
-When `Config.enableKeyMode` is `true`, entering requires a valid key of the house in your inventory, **owner included**, unless the house is open to `Everyone`.
-
-
-**For <Badge type="tip" text="MLO houses" /> and <Badge type="tip" text="Zone houses" />:**
-
-2. Press the front door menu key (default: E) to open the dedicated door menu
-3. Depending on your access, this menu can show actions such as:
-   - Open / Close door
-   - Manage my house
-   - Enter build mode
-   - Knock on house
-4. If you are close to an eligible registered door, you can also use the quick door prompt (default: ENTER) to directly open or close the nearest door without opening the menu
-5. The quick door prompt label automatically switches between "Open door" and "Close door"
-6. Door states are synchronized between players
-7. Access to `MLO` / `Zone` doors depends on ownership, accessibility mode, access list and `Config.enableKeyMode`. In key mode, a valid key is required to open or close a door, **owner included**, unless the house is open to `Everyone`
-8. In key mode, using the house key item from your inventory near a door of the house also opens or closes it
-:::
-
-::: tab 🛠️ Build Mode
-**Build Mode:**
-1. Open the menu that matches your house type
-   - `Shell`: use the interior menu near the entrance from inside the house
-   - `MLO` / `Zone`: use the dedicated door menu
-2. Select "Enter build mode"
-3. Build mode is available to the owner and to the players allowed to add or edit furniture: players of the access list with the "Can add furniture" or "Can edit furniture" permission, or, in key mode, key holders when the owner gave these permissions to key holders. For `MLO` and `Zone` houses, this option is only shown to eligible players, and it only becomes available while you are physically inside the house bounds
-4. In build mode, you can:
-   - Press the "Add Furnitures" key (default: A) to purchase and place furniture
-   - Press the "Edit Furnitures" key (default: E) to move, duplicate or delete existing furniture
-   - Set locations for dressing rooms and storage if your house has these features
-5. Furniture placement is validated according to the house type:
-   - `Shell`: around the spawned shell interior
-   - `MLO`: inside the registered interior
-   - `Zone`: inside the defined zone
-6. If you leave the bounds of an `MLO` or `Zone` house while building or editing, build mode closes automatically
-7. `Zone` houses display their zone boundaries during build mode to make placement clearer
-8. Press the "Leave Build Mode" key (default: R) to exit
-:::
-
-::: tab 🔐 Managing Access
-**Managing Access:**
-
-The access management options depend on your server's `Config.enableKeyMode` setting:
-
-**When Key Mode is Disabled (`Config.enableKeyMode = false`):**
-1. Open the house menu for your property
-2. Select "Manage my house"
-3. Choose "Manage Access"
-4. Set your access type:
-   - "Only me": Only you can enter
-   - "List": Only players you've added to the access list can enter or use `MLO` / `Zone` door interactions
-   - "Everyone": Any player can enter your house and use `MLO` / `Zone` door interactions
-5. If using the "List" option, you can add or remove players from your access list
-6.  After adding a player, you can select them to manage their specific permissions:
-    * Can access storage
-    * Can access wardrobe
-    * Can add furniture
-    * Can edit furniture (move and delete; it also allows adding furniture)
-7. Access and permission updates are synchronized immediately for online players, even if they are currently outside or inside the house
-8. Storage and wardrobe permissions apply when the house is set to "List" or "Everyone". With "Only me", only the owner can open them, whatever the access list says
-9. With "Everyone", any player can enter, but only the players of the access list get the storage, wardrobe and furniture permissions you gave them
-
----
-
-**When Key Mode is Enabled (`Config.enableKeyMode = true`):**
-1. Open the house menu for your property
-2. Select "Manage my house"
-3. Choose "Manage Access" to open the key management menu:
-   - **Who has access**:
-     - "Anyone with a key": anyone holding a valid key of your house can enter
-     - "Everyone": any player can enter your house and toggle `MLO` / `Zone` doors, without a key
-   - **Key holders permissions**: choose what key holders may do, then press "Save":
-     * Can access storage
-     * Can access wardrobe
-     * Can add furniture
-     * Can edit furniture (move and delete; it also allows adding furniture)
-   - **Buy a new key**: purchase an additional key to give to another player (`Config.newKeyPrice`)
-   - **Change lock**: every existing key of the house stops working, **yours included**. Buy a new key afterwards to enter again (`Config.changeLockPrice`)
-4. All the keys of a house are identical, so the key holders permissions apply to every player holding a key. By default, key holders can open the storage and the wardrobe, and cannot place or edit furniture
-5. Permission changes apply immediately, even to key holders who are inside the house
-6. As the owner, you always keep your rights on the house (management, storage, wardrobe, build mode), even without a key. A key is still needed to enter and to toggle `MLO` / `Zone` doors, unless the house is set to `Everyone`
-7. Houses created before key mode was enabled keep their previous access setting: "Only me" and "List" both behave as "Anyone with a key"
-
-If an access or permission change is invalid or not allowed, the player receives an error notification.
-:::
-
-::: tab 🏠 Using House Features
-**Using House Features:**
-- **Storage:** Approach your storage location and press the prompt key (default: E)
-- **Dressing Room\* :** Approach your dressing location and press the prompt key (default: E)
-- **Stable\* :** Approach the stable marker outside your house to access your horses
-- **Wagon\* :** Approach the wagon marker outside your house to access your wagons
-
-\* _Integration Required_ <br>
-_This script does not have built-in solutions for dressing, stable and wagon functionality. You need to integrate with your existing resources using the [external handler functions](#external-handlers)._
-
-
-:::
-
-::: tab 👥 Inviting Players
-**Inviting Players:**
-1. Visitors can knock on an owned house from the front door or from the `MLO` / `Zone` door menu
-2. For `Shell` houses, eligible players inside receive a notification and can directly welcome the visitor in
-3. For `MLO` and `Zone` houses, eligible players are notified that someone is at the door and should go to the door to let them in
-4. Alternatively, add the visitor to your access list for permanent access or give them a key if `Config.enableKeyMode` is `true`
-:::
-
-::: tab 📤 Transferring Ownership
-**Transferring Ownership:**
-1. Open the house menu for your property
-2. Select "Manage my house"
-3. Choose "Transfer House"
-4. Enter the player's server ID
-5. The house ownership will transfer to that player
-:::
-
-::::
-
-:::tip 💡 Key Mode Configuration
-The `Config.enableKeyMode` setting fundamentally changes how house access is managed. Choose the mode that best fits your server's desired gameplay style.
-
-##### 🔑 Key Mode Enabled
-When `Config.enableKeyMode = true`, house access is tied to a **physical key item**, creating a more immersive experience.
-
--   **Ownership:** Players receive a key in their inventory upon purchasing a house.
--   **Sharing:** Owners can buy additional keys to give to friends or other players.
--   **Permissions:** All the keys of a house are identical. The owner chooses what key holders may do (access storage, access wardrobe, add furniture, edit furniture) from the "Key holders permissions" menu. By default, key holders can access the storage and the wardrobe.
--   **Security:** An owner can **change the locks** at any time. This action makes all previously issued keys for that house obsolete, the owner's included: the owner then buys a new key.
--   **Requirement:** A player **must** have the corresponding key in their inventory to enter the house, owner included. For owned `MLO` and `Zone` houses, the same rule also applies to door toggling. Houses set to `Everyone` need no key.
-
----
-
-##### 👤 Access List Mode
-When `Config.enableKeyMode = false`, access is managed digitally through an in-game menu, offering a simpler, hassle-free system.
-
--   **No Items:** This mode does not use physical key items.
--   **Management:** Owners manage a digital **access list** for their property via the house menu.
--   **Permissions:** The owner can instantly grant or revoke access to any player.
--   **Granular Controls:** For each player on the list, the owner can set specific permissions:
-    -   Can access storage
-    -   Can access wardrobe
-    -   Can add furniture
-    -   Can edit furniture
--   **Requirement:** Players on the access list can enter without needing any specific item when the house is set to "List". On `MLO` and `Zone` houses, the same access rules also govern the door menu and quick door prompt.
-:::
-
-### Lockpicking
-
-Players can pick the lock of a house they cannot open, for burglaries or police raids, in both access modes:
-
-| What | Where | A success |
+| House type | What it is | How players get in |
 | --- | --- | --- |
-| Door of a `Shell` house | `L` prompt next to "Knock on House" | teleports the player inside |
-| Door of an `MLO` or `Zone` house | "Lockpick the door" in the door menu, when the door is closed | opens the door, which stays open |
-| Storage | `L` prompt next to "Open Storage", for players without storage access | opens the storage once |
+| **Shell** | A ready-made interior (propset) from the [gallery](#_4-interior-gallery), spawned for the player at the place chosen by the admin. | From the front door marker, the player is teleported into a private instance of the interior. |
+| **MLO** | An existing interior of the map. | Through its doors, registered by the admin. Players walk in once a door is open. |
+| **Zone** | An area drawn on the map, with its doors. | Same as MLO houses. |
 
-Everything is set in `config/_default.lock/lockpick.lua` (copy it into `config/custom/` to edit it), except the key: `Config.keys.lockpick` in `keys.lua` (`L` by default):
+MLO and Zone houses share the same outside flow: buy menu, door menu, quick door prompt, inside / outside detection and build mode. The keys given on this page are the default ones.
 
-```lua
-Config.enableLockpick = true    -- false: no lockpicking at all (prompts hidden, the server refuses every attempt)
-Config.lockpickItem = "lockpick" -- Item needed to pick a lock, one is removed on each failure (nil: no item needed)
+### For administrators
 
--- Minigame played on the client to pick a lock. Return true when the lock is picked.
---   house:  the house (HouseClass), ex: house.id, house:getName()
---   target: "door" or "storage"
-Config.lockpickMinigame = function(house, target)
-    return jo.minigame.lockpick() == "success"
-end
-```
+Houses are created and managed in game with the `/houseManager` command.
 
-The lockpick minigame of jo_libs is used by default. To use your own, replace the content of `Config.lockpickMinigame` and return `true` on success:
+:::warning 🔒 Restrict the admin tools
+By default, any player can open `/houseManager`. Restrict it, and the server actions behind it, as shown in [Restrict house administration](#restrict-house-administration).
+:::
 
-```lua
-Config.lockpickMinigame = function(house, target)
-    return exports["my_minigames"]:lockpick(target == "storage" and "hard" or "normal") == true
-end
-```
+:::: tabs
 
-By default everyone may try. Use the [`canLockpickDoors`](#canlockpickdoors) and [`canLockpickStorage`](#canlockpickstorage) filters to restrict it (job, cooldown, lawmen online...), and the [`houseLockpicked`](#houselockpicked) action to react to each attempt (police alert, logs...).
+::: tab 🔨 Create
+1. Use the `/houseManager` command.
+2. Select **Create a new house**, then choose the type: `Shell`, `MLO` or `Zone`.
+3. Fill in the settings common to every type, then the settings of the type (below).
+4. Press the "Create House" key when every required field is set. For `MLO` and `Zone` houses, go outside the house first.
+
+##### Common settings
+
+- **Name**: the name shown to players.
+- **Contract type**: one-time **sale** or **rent**. For a rent, choose **daily** or **weekly** periods.
+- **Price**: a [price group](/DeveloperResources/price-generator). Each option can cost money, gold, ROL or items, and several options can be offered (`OR`): the buyer chooses one.
+- **House tax** (sale houses only): enable a recurring [tax](#house-tax), with its price and, in the rolling schedule, its period in days.
+- **Features**:
+  - **Stable**: place the stable marker and the spawn point of the horses.
+  - **Storage**: enable the storage and set its maximum weight and number of slots. The owner places it in [build mode](#build-mode).
+  - **Wagon**: place the wagon marker and the spawn point of the wagons.
+  - **Dressing room**: enable the wardrobe. The owner places it in build mode.
+
+##### Shell houses
+
+- **Category**, **Rooms amount** and **Interior**: choose an interior of the [gallery](#_4-interior-gallery).
+- **Shell location**: place the interior in the world (out of sight, players are teleported into it).
+- **Front door location**: place the entrance marker.
+- **Visit mode** (R): preview the interior before validating.
+
+> [!TIP] 💡 Several flats behind one door
+> Houses created with the same front door location are grouped in one location menu: this creates a building with several flats behind one entrance. The units are listed by name.
+
+##### MLO houses
+
+- **Interior**: go inside the MLO and press `Enter` to set it.
+- **Add doors**: while this item is selected, walk around the house and register its doors. Every registered door is an access point: it shows the prompt and the marker (if enabled), and it is used by the door menu and the quick door prompt.
+
+##### Zone houses
+
+- **Zone**: add the points of the area with the zone creator. The zone is also used to detect when a player is inside, to keep build mode inside the house and to validate furniture placement.
+- **Add doors**: same as MLO houses.
+
+##### Validation
+
+The house cannot be created until:
+
+- the name is set;
+- `Shell`: an interior, the shell location and the front door location are set;
+- `MLO`: the interior is set and at least one door is registered;
+- `Zone`: the zone is set and at least one door is registered;
+- when enabled, the stable and the wagon both have their marker and spawn point;
+- prices are not negative.
+:::
+
+::: tab ✏️ Update
+1. Use the `/houseManager` command and select **Manage houses**.
+2. Choose the house and press "Edit House" (E).
+3. Change the settings and press "Update House". Nothing is saved if nothing changed.
+
+Some settings cannot be changed after creation:
+
+- <Badge type="tip" text="Shell" />: category, rooms amount, interior and house type.
+- <Badge type="tip" text="MLO" />: house type and interior.
+- <Badge type="tip" text="Zone" />: house type.
+
+Visit mode is available while editing a Shell house.
+:::
+
+::: tab 🗑️ Delete or remove owner
+In `/houseManager` > **Manage houses**, choose the house, then:
+
+- **Delete House** (hold R for 2 seconds): the house is permanently deleted with all its data (owner, furniture, access list, resale listing). Players inside are taken out, and the doors of an MLO or Zone house are opened.
+- **Remove Owner** (hold X for 2 seconds, only on an owned house): the house goes back on the market. Its furniture and access list are kept.
+:::
+
+::::
+
+### For players
+
+:::: tabs
+
+::: tab 🔍 Visit
+1. Find the houses with their map blips, then go to a front door.
+2. Press "Open House Menu" (E) to open the menu of this entrance.
+3. If several houses share the entrance, choose one: the menu shows its price, contract type and features.
+4. A `Shell` house without owner can be visited before buying: press "Visit House" (R). The visit shows the empty interior, without furniture or management menu.
+:::
+
+::: tab 💰 Buy or rent
+1. Open the menu of the house: the front door menu for a `Shell` house, the buy menu at a door for an unowned `MLO` or `Zone` house.
+2. If the house has several price options, press "Switch price" (B) to choose the one to pay.
+3. For a rent, choose the number of days or weeks with the slider.
+4. Hold "Buy house" / "Rent house" (ENTER) for 1 second.
+
+The buyer receives a house key in [key mode](#key-mode-or-access-list). A taxed house comes with its first tax period already paid.
+:::
+
+::: tab 📅 Rent and tax
+##### Rent
+
+A rent must be renewed before it ends: open the house menu, then **Manage my house** > **Pay Rent**. The new period starts from the current end of the rent. The house menu shows the rent status:
+
+- 🟢 Green: plenty of time left.
+- 🟠 Orange: the rent ends soon (less than 24 hours).
+- 🔴 Red: the rent is over and the grace period has started.
+
+When the grace period is over, the tenant loses the house and it goes back on the market. This is checked the next time the house is looked at (house menu opened, rent status requested, rent paid), not at the exact end of the grace period. The furniture is kept.
+
+##### House tax
+
+The tax is an optional recurring payment of houses **for sale**; rented houses are never taxed. In the house menu, **Manage my house** > **Pay House Tax** shows the date until which the tax is paid (`Tax Paid Until`) and lets the owner pay one or several periods, up to the advance limit set by the server. If the tax has several price options, "Switch price" (B) chooses the one to pay. Paying early extends the paid period; paying late starts from today, so a missed period is never charged twice. See [House tax](#house-tax) for the schedules and the eviction.
+:::
+
+::: tab 🚪 Enter
+##### Shell houses
+
+1. At the front door, hold "Enter House" (ENTER).
+2. You are teleported into your private instance of the interior.
+3. Near the inside door, press "Open House Menu" (E) to manage the house, or hold "Leave House" (R) to go out.
+
+##### MLO and Zone houses
+
+1. At a registered door, press E to open the door menu. Depending on your access, it shows: **Open / Close the door**, **Manage my house**, **Enter build mode**, **Knock on House** and [Lockpick the door](#_3-lockpicking).
+2. Close to a door you may open, the quick door prompt (ENTER) opens or closes the nearest door without the menu. Its label switches between "Open door" and "Close door".
+3. Door states are synchronized between players. A double door opens and closes both leaves.
+
+Who may enter or toggle the doors depends on the [access settings](#key-mode-or-access-list). In key mode, the house key item used from the inventory near a door of the house also opens or closes it.
+
+##### House features
+
+- **Storage**: near the storage, press "Open Storage" (E).
+- **Dressing room**\*: near the dressing location, press E.
+- **Stable**\* and **Wagon**\*: use the markers outside the house.
+
+\* Not included: the server connects them to its own scripts ([how](#connect-wardrobe-stable-and-wagon)).
+:::
+
+::: tab 🛠️ Furnish
+##### Build mode
+
+1. Open the menu of your house: the inside menu of a `Shell` house, or the door menu of an `MLO` / `Zone` house.
+2. Select **Enter build mode**. For `MLO` and `Zone` houses, it is only available while you are inside the house.
+3. In build mode:
+   - "Add Furnitures" (A): buy and place furniture.
+   - "Edit Furnitures" (E): move, duplicate or delete furniture.
+   - Set the storage (O) and dressing room (K) locations, if the house has them (owner only).
+4. Hold "Leave Build Mode" (R) to exit.
+
+Build mode is open to the owner and to the players allowed to add or edit furniture ([permissions](#key-mode-or-access-list)). Furniture is kept inside the house: around the interior of a `Shell`, inside the interior of an `MLO`, inside the area of a `Zone` (its boundaries are shown during build mode). Leaving the house closes build mode. Opening build mode in an `MLO` closes its doors.
+
+Each interior has a maximum number of furniture items, set in the configuration.
+:::
+
+::: tab 🔐 Share
+The way a house is shared depends on the server: see [Key mode or access list](#key-mode-or-access-list).
+
+##### Access list (key mode off)
+
+1. In the house menu, select **Manage my house** > **Manage Access**.
+2. Choose who has access:
+   - **Only me**: only the owner enters.
+   - **List**: the owner and the players of the access list enter and use the doors of an `MLO` / `Zone` house.
+   - **Everyone**: any player enters and uses the doors.
+3. Add or remove players of the access list. Select a player to set their permissions:
+   - Can access storage
+   - Can access wardrobe
+   - Can add furniture
+   - Can edit furniture (move and delete; it also allows adding furniture)
+
+Storage and wardrobe permissions apply when the house is set to **List** or **Everyone**: with **Only me**, only the owner opens them. With **Everyone**, any player enters, but only the players of the access list get their permissions. Changes apply immediately to online players, inside or outside the house.
+
+##### Keys (key mode on)
+
+1. In the house menu, select **Manage my house** > **Manage Access**.
+2. **Who has access**:
+   - **Anyone with a key**: players holding a valid key of the house enter and toggle its doors.
+   - **Everyone**: any player enters and toggles the doors, without a key.
+3. **Key holders permissions**: choose what key holders may do (storage, wardrobe, add furniture, edit furniture), then **Save**. By default, key holders open the storage and the wardrobe and cannot touch the furniture. Changes apply immediately, even to key holders inside the house.
+4. **Buy a new key**: buy a copy to give to another player.
+5. **Change lock**: every existing key stops working, **the owner's included**. Buy a new key afterwards.
+
+All the keys of a house are identical, so the key holders permissions apply to everyone holding one. The owner keeps their rights (management, storage, wardrobe, build mode) without a key, but needs one to enter and to toggle the doors, unless the house is set to **Everyone**.
+
+If a change is not allowed, the player receives an error notification.
+:::
+
+::: tab 👥 Visitors
+1. A visitor knocks on an owned house: "Knock on House" (K) at the front door of a `Shell` house, or **Knock on House** in the door menu of an `MLO` / `Zone` house.
+2. `Shell`: the players inside who have access receive a notification and can let the visitor in directly.
+3. `MLO` / `Zone`: the players inside are told someone is at the door and go open it.
+
+For a permanent access, add the player to the access list or give them a key.
+:::
+
+::: tab 📤 Transfer or sell
+In the house menu, **Manage my house** offers, depending on the server settings:
+
+- **Transfer House**: enter the server ID of the player who receives the house. The rent end date and the keys are kept: existing key copies keep working until the lock is changed. A taxed house starts a new paid tax period.
+- **Leave house**:
+  - for a house **for sale**: sell it back to the market at once. The owner is refunded a share of the price paid;
+  - for a **rented** house: end the rent, without refund.
+
+  In both cases, the furniture is removed.
+- **List House for Resale** (sale houses only): set your own prices and choose to keep or remove the furniture. The house goes back on the market at once at these prices, and you are no longer its owner. When another player buys it, the price they pay is sent to you, or kept until your next connection if you are offline.
+
+The access list of a house is not cleared when its owner changes.
+:::
+
+::: tab 🔓 Lockpick
+Players can pick the lock of a house they cannot open:
+
+- **Shell house**: at the front door, hold "Lockpick the door" (L), next to "Knock on House". A success teleports you inside.
+- **MLO or Zone house**: in the door menu of a closed door, select **Lockpick the door**. A success opens the door, which stays open.
+- **Storage**: inside a house that is not yours, near a storage you have no permission to open, hold "Lockpick the storage" (L). A success opens it once.
+
+A lockpick is needed and one is lost on each failure. See [Lockpicking](#_3-lockpicking) for the rules and the settings.
+:::
+
+::::
+
+#### Key mode or access list
+
+`Config.enableKeyMode` chooses how houses are shared on the server. Changing it needs a restart of the resource.
+
+| | Access list (`false`, default) | Key mode (`true`) |
+| --- | --- | --- |
+| Shared with | Players added by the owner in **Manage Access** | Anyone holding a key item of the house |
+| Permissions | Set player by player (storage, wardrobe, add furniture, edit furniture) | Set once for every key holder |
+| Owner without a key | Enters and uses everything | Keeps the management, storage, wardrobe and build mode, but needs a key to enter and toggle doors (unless **Everyone**) |
+| Revoking | Remove the player from the list | **Change lock**: every key stops working |
+| Item needed | None | `house_key` ([installation](#items)) |
+
+The buyer of a house receives a key in key mode. Houses created before key mode was enabled keep their setting: **Only me** and **List** both behave as **Anyone with a key**.
+
+#### House tax
+
+The tax applies to houses for sale on which the admin enabled it. The owner pays it from the house menu ([how](#for-players)).
+
+| Schedule | `Config.taxSchedule` | A period is | Due |
+| --- | --- | --- | --- |
+| Rolling (default) | `"rolling"` | The number of days set on the house | Each house on its own date, counted from its purchase |
+| Monthly | `"monthly"` | One calendar month | Every house on the same day of the month (`Config.taxDueDayOfMonth`), at midnight server time |
+
+- Buying, receiving by transfer or enabling the tax on an owned house gives a first paid period. In the monthly schedule, the period up to the next due day is either added at prorata to the first payment, or offered up to that day (`Config.taxProrateFirstMonth`). Example, due on the 1st, house bought on November 20th with prorata: paid until December 20th; paying one month then covers December 20th to February 1st, at 1.39 times the monthly price.
+- The owner can pay ahead up to a limit (in days for the rolling schedule, in months for the monthly one). Once the due date is reached, one period can always be paid, as long as the owner is not evicted.
+- The house menu shows the tax status: 🟢 paid, 🟠 due soon (warning period), 🔴 overdue within the grace period, **eviction suspended** (by the [`canEvictForUnpaidTax`](#canevictforunpaidtax) filter) or **eviction processed**.
+- When the grace period is over, the owner is evicted: notified if online, occupants taken out, furniture and resale listing removed, house back on the market. Evictions are checked when the resource starts and when the house menus are opened.
+- A new buyer or a transferee never inherits the tax debt of the previous owner.
+
+The amounts, periods and limits are in the configuration (`tax.lua`).
+
+## 3. Lockpicking
+
+Players can pick the lock of an owned house they cannot open, for burglaries or police raids. It works the same in key mode and with the access list.
+
+### How it works
+
+| Target | Where | A success |
+| --- | --- | --- |
+| Door of a `Shell` house | "Lockpick the door" (hold L) at the front door, next to "Knock on House" | Teleports the player inside, once |
+| Door of an `MLO` or `Zone` house | **Lockpick the door** in the door menu, when the nearest door is closed | Opens this door (and its other leaf), which stays open until someone closes it |
+| Storage of any house | "Lockpick the storage" (hold L) near the storage, for players who are not the owner and have no storage permission | Opens the storage once |
+
+An attempt goes through three steps:
+
+1. **The server checks** that lockpicking is enabled, that the house has an owner (and a storage for a storage attempt), that the player holds `Config.lockpickItem`, then asks the [`canLockpickDoors`](#canlockpickdoors) or [`canLockpickStorage`](#canlockpickstorage) filter. If refused, nothing happens.
+2. **The player plays the minigame**: `Config.lockpickMinigame(house, target)`, run on the player's client. By default, the lockpick minigame of `jo_libs`.
+3. **The server records the result** and fires the [`houseLockpicked`](#houselockpicked) action. On a failure, one `Config.lockpickItem` is removed (if the player still has one). On a success, the player may open a door or the storage of this house **once**, within 10 seconds: the client does it right away. The usual filters (`canEnterHouse`, `canToggleHouseDoor`, `canOpenHouseStorage`) still apply.
+
+An attempt expires 2 minutes after the server accepted it: a result sent later is ignored, without removing an item or firing the action. A refused attempt costs nothing.
+
+- Canceling the minigame (Escape) or an error in a custom minigame counts as a failure.
+- An attempt is used once: it cannot be replayed, nor used on another house or on the storage after a door (or the reverse).
+- The burglar gets no other right: no build mode, no wardrobe, and the storage only through a lockpick of its own.
 
 :::warning
-The minigame runs on the player's computer: the server cannot check its result. It does check who may try, the item, and that each attempt opens one door or storage only once.
+The minigame runs on the player's computer: the server cannot verify its result, and a modified client could claim a success. The server does check who may try, the item, and that each attempt opens one door or storage only once.
 :::
 
-## 3. Interiors Shells Gallery
+### Settings
 
-Browse through all available interior options for the Shell houses.
-This gallery showcases the complete collection of interiors you can choose from when creating houses of type `Shell` using the `/houseManager` command.
+The lockpick settings are in `lockpick.lua` (see [Configuration](#_5-configuration)), and its key in `keys.lua` (`Config.keys.lockpick`). They are changed as explained in [the config folder](/DeveloperResources/scripts-configuration/config-folder).
+
+- `Config.enableLockpick`: `false` removes lockpicking: the prompts and the menu item are hidden and the server refuses every attempt.
+- `Config.lockpickItem`: the item needed to start, one removed on each failure; `nil` for no item.
+- `Config.lockpickMinigame`: the minigame, see below.
+
+### Change the difficulty
+
+The default minigame is [`jo.minigame.lockpick`](/jo_libs/modules/minigame/client) of `jo_libs`. Pass it options to change its difficulty, for example a harder storage:
+
+```lua
+-- config/custom/lockpick.lua
+Config.lockpickMinigame = function(house, target)
+    return jo.minigame.lockpick({
+        pins = 2,                                   -- lockpicks available before the attempt fails
+        solvePadding = target == "storage" and 2 or 5, -- angle tolerance in degrees: lower is harder
+        pinDamage = target == "storage" and 30 or 15,  -- damage when forcing at a wrong angle
+    }) == "success"
+end
+```
+
+Other options: `pinHealth`, `pinDamageInterval`, `maxDistFromSolve`, `cylRotSpeed`, `animPostFx` (`false` to remove the screen effect) and `onPinBroken`. The function receives the house (`house.id`, `house:getName()`…), so the difficulty can also depend on the house. `jo.minigame.lockpick` returns `"success"`, `"failed"`, `"canceled"` or `"busy"`: only `"success"` is a success.
+
+Do not remove items in `onPinBroken`: the housing already removes `Config.lockpickItem` on a failure.
+
+### Replace the minigame
+
+`Config.lockpickMinigame(house, target)` runs on the client. It waits for the player and must **return `true` on success**: any other value, or an error, is a failure. It must return within 2 minutes, or the attempt expires: give your minigame a time limit. `target` is `"door"` or `"storage"`. The examples below use an invented `my_minigames` resource: adapt them to the API of your minigame.
+
+::: code-group
+
+```lua [Export returning the result]
+-- config/custom/lockpick.lua
+Config.lockpickMinigame = function(house, target)
+    return exports.my_minigames:lockpick(target == "storage" and "hard" or "normal") == true
+end
+```
+
+```lua [Callback]
+-- config/custom/lockpick.lua
+Config.lockpickMinigame = function(house, target)
+    local result, finished = promise.new(), false
+    local function finish(success)
+        if finished then return end
+        finished = true
+        result:resolve(success == true)
+    end
+    exports.my_minigames:startLockpick({
+        difficulty = target == "storage" and 5 or 3,
+        onFinish = finish,
+    })
+    -- Never wait forever: a failure after 100 seconds (close your minigame here if its API allows it)
+    SetTimeout(100000, function() finish(false) end)
+    return Citizen.Await(result)
+end
+```
+
+```lua [Event]
+-- config/custom/lockpick.lua
+Config.lockpickMinigame = function(house, target)
+    local result, finished = promise.new(), false
+    local function finish(success)
+        if finished then return end
+        finished = true
+        result:resolve(success == true)
+    end
+    local handler = AddEventHandler("my_minigames:lockpickFinished", finish)
+    TriggerEvent("my_minigames:openLockpick", { level = 3 })
+    SetTimeout(100000, function() finish(false) end) -- never wait forever
+    local success = Citizen.Await(result)
+    RemoveEventHandler(handler)
+    return success
+end
+```
+
+:::
+
+### Restrict who can lockpick
+
+The [`canLockpickDoors`](#canlockpickdoors) and [`canLockpickStorage`](#canlockpickstorage) filters run on the server before the minigame. Keep the value received when you do not refuse:
+
+```lua
+-- server side of your resource, with jo_libs
+local lastAttempt = {}
+
+jo.onResourceStart("jo_housing", function()
+    exports.jo_housing:registerFilter("canLockpickDoors", function(canLockpick, source, houseId)
+        if not canLockpick then return false end
+        -- No lockpicking for doctors
+        if jo.framework:getJob(source) == "doctor" then return false end
+        -- One attempt every 30 seconds per player
+        if lastAttempt[source] and GetGameTimer() - lastAttempt[source] < 30000 then return false end
+        lastAttempt[source] = GetGameTimer()
+        return true
+    end)
+
+    exports.jo_housing:registerFilter("canLockpickStorage", function(canLockpick, source, houseId)
+        if not canLockpick then return false end
+        return jo.framework:getJob(source) ~= "doctor"
+    end)
+end)
+```
+
+### React to an attempt
+
+The [`houseLockpicked`](#houselockpicked) action runs on the server at the end of each attempt, success or failure:
+
+```lua
+-- server side of your resource, with jo_libs
+jo.onResourceStart("jo_housing", function()
+    exports.jo_housing:registerAction("houseLockpicked", function(source, house, target, success)
+        if success then
+            -- Alert the police with your dispatch script
+            TriggerEvent("my_dispatch:alert", ("Burglary at %s"):format(house:getName()), house:getFrontdoorLocation())
+        elseif math.random(3) == 1 then
+            -- One failure out of three is heard by the neighbours
+            TriggerEvent("my_dispatch:alert", ("Noise at %s"):format(house:getName()))
+        end
+    end)
+end)
+```
+
+A canceled minigame arrives as a failure (`success = false`). If your minigame manages the lockpick items itself, set `Config.lockpickItem = nil` so the housing removes nothing more.
+
+### Disable lockpicking
+
+```lua
+-- config/custom/lockpick.lua
+Config.enableLockpick = false
+```
+
+## 4. Interior gallery
+
+The interiors available for `Shell` houses, chosen in `/houseManager` when creating a house:
 
 :::details The gallery
 <InteriorGallery />
 :::
 
-## 4. Script Configuration
+More interiors are available with the [Housing - More interiors](housing-more-interiors) add-on, or can be added with the [`addInteriors`](#addinteriors) filter.
+
+## 5. Configuration
+
 <ScriptConfig scriptPath="redm/housing" />
 
-## 5. FAQ
+## 6. FAQ
 
+:::details It's raining or snowing in my house!
+Since version 1.7.0, `Shell` interiors keep rain and snowfall out by themselves, whatever your weather script: no snow on the floor and no drops or flakes falling inside, while the real weather stays visible through the windows. During the stay, the rain and snowfall are also stopped outside for this player only; they come back when the player leaves. A floor that was already wet dries slowly. `MLO` houses are interiors of the game and already shelter the player.
 
-
-
-:::details It's raining in my house !
-Weather effects (rain, snow) can appear inside interiors due to your framework's weather synchronization system. To fix this, you need to disable weather sync when players enter houses and re-enable it when they leave.
-
-**Solution:**
-Use the housing script's server actions to control your framework's weather sync:
+If your weather script forces other effects inside, disable its sync with the [`houseEntered`](#houseentered) and [`houseLeft`](#houseleft) actions:
 
 ```lua
--- Disable weather sync when entering a house
-exports.jo_housing:registerAction('houseEntered', function(source, house, isVisiting)
-    -- Weather sync from kibook
-    TriggerClientEvent('weathersync:setSyncEnabled', source, false)
+-- server side
+exports.jo_housing:registerAction("houseEntered", function(source, house, isVisiting)
+    TriggerClientEvent("weathersync:setSyncEnabled", source, false) -- weathersync by kibook
 end)
 
--- Re-enable weather sync when leaving a house  
-exports.jo_housing:registerAction('houseLeft', function(source, house)
-    -- Weather sync from kibook
-    TriggerClientEvent('weathersync:setSyncEnabled', source, true)
+exports.jo_housing:registerAction("houseLeft", function(source, house)
+    TriggerClientEvent("weathersync:setSyncEnabled", source, true)
 end)
 ```
-
-Reference: [houseEntered action](#server-houseentered) and [houseLeft action](#server-houseleft)
 :::
 
-:::details Can I add custom interiors ?
-Yes! You can add your own custom interiors using the `addInteriors` filter. This allows you to integrate custom MLO interiors or propsets into the housing system.
+:::details Can I add custom interiors?
+Yes, for `Shell` houses: add propsets to the catalogue with the [`addInteriors`](#addinteriors) filter, then preview them with the visit mode of `/houseManager`. Set their furniture limit in the configuration (`interiors.lua`). An MLO already placed in the world does not need this: create an `MLO` house on it.
+:::
 
-**How to add custom interiors:**
+:::details Can I add custom furniture (props)?
+Yes: add categories and props with the [`addFurnitures`](#addfurnitures-1) export from your own resource, and their prices with [`addFurnituresPrices`](#addfurnituresprices). See [Add furniture from a resource](#add-furniture-from-a-resource). The [Housing - More furniture](housing-more-furniture) add-on is built this way.
+:::
+
+:::details Can I disable the build mode?
+A limit of `0` furniture for an interior prevents players from placing furniture there, but players can still open build mode and edit the existing furniture. To refuse build mode, use the [`canEnterBuildMode`](#canenterbuildmode) filter:
 
 ```lua
--- In your server-side resource or in jo_housing itself
-exports.jo_housing:registerFilter('addInteriors', function(customInteriors)
-    -- Add your custom interiors
-    customInteriors.my_custom_cabin = {
-        entries = {
-            vec4(2.022125, -0.556265, 1.696404, 91.094)  -- Main door spawn point (relative to interior origin)
-        },
-        propset = "my_custom_cabin",     -- Interior propset/MLO name
-        category = "shack",              -- Interior category (house, shack, manor, flat, rock_shack, worker)
-        numberRoom = 2,                  -- Number of rooms in the interior
-        insideDoors = {                  -- Optional: Interior working doors configuration
-            { 
-                model = "p_door04x", 
-                position = vec3(0.062589, -4.6552873, 0.738253) 
-            }
-        }
-    }
-    
-    customInteriors.luxury_penthouse = {
-        entries = {
-            vec4(0.0, 0.0, 2.0, 180.0)  -- Main door spawn point
-        },
-        propset = "luxury_penthouse_mlo",
-        category = "manor",
-        numberRoom = 8,
-        -- insideDoors is optional - omit if no working interior doors needed
-    }
-    
-    return customInteriors
+-- server side: nobody enters build mode
+exports.jo_housing:registerFilter("canEnterBuildMode", function(canEnter, source, houseId)
+    return false
 end)
 ```
 
-**Configuration Tips:**
-- Set furniture limits for your custom interiors in [`Config.interiorsMaxFurnitures`](#interior-configuration)
-- Use `/houseManager` visit mode to test and preview your interior placement
-- Interior categories affect available furniture limits and UI organization
-
-Reference: [addInteriors filter](#addinteriors) in the Developer section
+The limits are in `interiors.lua`: `Config.mloMaxFurnitures` for `MLO` houses; for `Shell` houses, `Config.interiorsMaxFurnitures` by interior, then `Config.interiorsCategoriesMaxFurnitures` by category, then its `default` value. `Zone` houses use this `default` value.
 :::
 
-:::details Can I add custom furnitures (props) ?
-Yes! You can add custom furniture categories and props using the `addFurnitures` filter. This allows you to expand the available furniture options beyond the default categories.
-
-**How to add custom furniture:**
-
-```lua
--- In your server-side resource or in jo_housing itself
-exports.jo_housing:registerFilter('addFurnitures', function(customFurnitures)
-    -- Add your custom furniture categories
-    customFurnitures.custom_electronics = {
-        "p_tv01x",
-        "p_radio01x", 
-        "p_lamp_handheld01x",
-        "p_phonograph01x"
-    }
-    
-    customFurnitures.outdoor_furniture = {
-        "p_bench05x",
-        "p_campfire01x",
-        "p_tent01x",
-        "p_waterbarrel01x"
-    }
-    
-    customFurnitures.western_decor = {
-        "p_spittoon01x",
-        "p_horseshoe01x",
-        "p_banjo01x"
-    }
-    
-    return customFurnitures
-end)
-```
-
-**Don't forget to configure pricing:**
-Add pricing for your custom categories in your `overwriteConfig.lua`:
-
-```lua
--- Configure pricing for custom furniture categories
-Config.furnituresCategoriesPrices.custom_electronics = {
-    money = 250,
-    gold = 3
-}
-
-Config.furnituresCategoriesPrices.outdoor_furniture = {
-    money = 75,
-    gold = 1
-}
-
--- You can also set specific prices for individual props
-Config.furnituresPrices.p_tv01x = {
-    money = 500,
-    gold = 5
-}
-```
-
-Reference: [addFurnitures filter](#addfurnitures) and [Furniture Configuration](#furniture-configuration) in the Developer section
+:::details The prompts are not working!
+1. **Keyboard layout**: the script uses the [raw keys](/jo_libs/modules/raw-keys/) module: [set the keyboard layout](/jo_libs/modules/raw-keys/client#setting-keyboard-layout).
+2. **Key conflicts**: another resource may use the same key. Change the keys in `keys.lua` (copy it into `config/custom/`).
+3. **Distance**: get closer. The distances are in `global.lua` (2 meters for the house prompts).
+4. **Installation**: check that your framework is [compatible with jo_libs](/jo_libs/modules/framework-bridge/#compatible-frameworks) and that `jo_libs` starts before `jo_housing`.
 :::
 
+## 7. For developers
 
-:::details Can I disable the Build Mode ?
-If you set the interior’s max furniture to `0` (zero), players won’t be able to add any furniture inside, effectively disabling build mode for that interior.
+Every hook is registered from your own resource with the exports of `jo_housing`, on the side given by its badge: `exports.jo_housing:registerAction(name, callback)` and `exports.jo_housing:registerFilter(name, callback)`. Unless stated otherwise, `source` is the player who triggered the operation and `house` is the house object (`HouseClass`). Prices received by the hooks are `jo.pricing` prices (`PriceClass`, or `PriceGroupClass` for a group of options); the prices given to `addFurnituresPrices` use the [price syntax](/DeveloperResources/price-generator). Permissions are tables of booleans (`storage`, `wardrobe`, `addFurnitures`, `editFurnitures`).
 
-**Example:**
-
-```lua
--- Available interior categories: shack, rock_shack, house, flat, manor, worker
--- Default furniture limit for interior categories
-Config.interiorsCategoriesMaxFurnitures = {
-    default = 0,      -- Disable build mode for all interiors
-    manor = 200         -- Except for the manor category
-}
-
--- Specific furniture limits per interior ID
-Config.interiorsMaxFurnitures = {
-    jo_pai_house = 0, -- Disable build mode only for jo_pai_house
-}
-```
-
+:::warning Restarting jo_housing
+The hooks are stored by `jo_housing`: they are lost when `jo_housing` restarts alone. With `jo_libs` in your resource, register them in `jo.onResourceStart("jo_housing", function() ... end)`, as in the [integration examples](#integration-examples), so they are registered again. The examples that use `jo.framework` or `jo.notif` need `jo_libs` in your resource (`@jo_libs/init.lua` and the `framework-bridge` / `notification` modules).
 :::
-
-:::details The prompts are not working !
-If prompts aren't appearing or responding, this is usually related to key binding or keyboard layout issues. Here are the most common solutions:
-
-**Primary Solution - Keyboard Layout:**
-This script uses the [raw keys](/jo_libs/modules/raw-keys/) module. If you have problems with prompts, [set the keyboard layout](/jo_libs/modules/raw-keys/client#setting-keyboard-layout) properly.
-
-**Additional Troubleshooting Steps:**
-
-1. **Check for Key Conflicts:**
-   - Other resources might be using the same keys
-   - Review your [`Config.keys`](#key-bindings) settings in `overwriteConfig.lua`
-   - Try changing conflicting keys to different bindings
-
-2. **Verify Distance Settings:**
-   - Make sure you're close enough to interact with objects
-   - Check [`Config.distanceShowHousePrompt`](#distance-settings) and related distance settings
-   - Default house prompt distance is 2.0 meters
-
-3. **Framework Compatibility:**
-   - Ensure your framework is [compatible with jo_libs](/jo_libs/modules/framework-bridge/#compatible-frameworks)
-   - Check that jo_libs is properly installed and started before jo_housing
-:::
-
-## 6. For Developers
 
 ### Actions
 
-Actions are one of the two types of Hooks. They provide a way for running a function at a specific point in the execution of scripts. Callback functions for an Action do not return anything back to the calling Action hook. They are the counterpart to Filters.
-  
-Below is a complete list of all available actions in the jo_housing script.
+[Actions](/DeveloperResources/actions) run at specific points of the script. Their callbacks do not return a replacement value. Several actions run before the outcome is known and receive it as an argument (`success`, `transferDone`, `ownerRemoved`): read it before reacting. `houseCreated`, `houseUpdated` and `houseDeleted` run before the database write is finished.
 
 #### <Badge type="server" text="Server" /> accessibilityChanged
-Triggered when house accessibility settings are changed.
+After the owner changed who has access to the house.
 
 ```lua
 -- @param source - serverID of the house owner
 -- @param house - the house object
--- @param accessibilityType - new accessibility type ("everyone", "list", or "onlyMe")
-exports.jo_housing:registerAction('accessibilityChanged', function(source, house, accessibilityType)
+-- @param accessibilityType - "onlyMe", "list" or "everyone"
+exports.jo_housing:registerAction("accessibilityChanged", function(source, house, accessibilityType)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> buildModeEntered
-Triggered when a player enters build mode in their house.
+When a player is allowed to enter build mode, before build mode opens on their client.
 
 ```lua
 -- @param source - serverID of the player
-exports.jo_housing:registerAction('buildModeEntered', function(source)
+exports.jo_housing:registerAction("buildModeEntered", function(source)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> dressingLocationSet
-Triggered when a dressing room location is set in a house.
+When the owner sets the dressing room location.
 
 ```lua
 -- @param source - serverID of the player
 -- @param house - the house object
 -- @param coords - coordinates of the dressing location
-exports.jo_housing:registerAction('dressingLocationSet', function(source, house, coords)
+exports.jo_housing:registerAction("dressingLocationSet", function(source, house, coords)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> furnitureBought
-Triggered when a player purchases furniture for their house.
+After a player bought and placed a piece of furniture.
 
 ```lua
 -- @param source - serverID of the player
--- @param house - the house object where furniture was bought
--- @param furniture - the furniture object that was purchased
--- @param price - resolved price paid for the furniture
+-- @param house - the house object
+-- @param furniture - model name of the furniture
+-- @param price - price paid
 -- @param priceIndex - selected price option index
-exports.jo_housing:registerAction('furnitureBought', function(source, house, furniture, price, priceIndex)
+exports.jo_housing:registerAction("furnitureBought", function(source, house, furniture, price, priceIndex)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> furnitureDeleted
-Triggered when furniture is deleted from a house.
+When a player is allowed to delete a piece of furniture, before it is deleted.
+
 ```lua
--- @param source - serverID of the player deleting the furniture
--- @param house - the house object containing the furniture
--- @param furnitureId - ID of the furniture that was deleted
-exports.jo_housing:registerAction('furnitureDeleted', function(source, house, furnitureId)
+-- @param source - serverID of the player
+-- @param house - the house object
+-- @param furnitureId - ID of the deleted furniture
+exports.jo_housing:registerAction("furnitureDeleted", function(source, house, furnitureId)
     -- Your code here
 end)
 ```
 
-
 #### <Badge type="server" text="Server" /> furnitureMoved
-Triggered when furniture is moved within a house.
+When a player is allowed to move a piece of furniture, before it is moved.
 
 ```lua
 -- @param source - serverID of the player
--- @param house - the house object containing the furniture
--- @param furnitureId - ID of the furniture that was moved
-exports.jo_housing:registerAction('furnitureMoved', function(source, house, furnitureId)
+-- @param house - the house object
+-- @param furnitureId - ID of the moved furniture
+exports.jo_housing:registerAction("furnitureMoved", function(source, house, furnitureId)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseBought
-Triggered when a player successfully purchases a house.
+After a player bought or rented a house.
 
 ```lua
 -- @param source - serverID of the buyer
--- @param house - the house object that was purchased
--- @param price - resolved price paid for the house
+-- @param house - the house object
+-- @param price - price paid
 -- @param priceIndex - selected price option index
-exports.jo_housing:registerAction('houseBought', function(source, house, price, priceIndex)
+exports.jo_housing:registerAction("houseBought", function(source, house, price, priceIndex)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseCreated
-Triggered when a new house is created .
+When a house is created with `/houseManager`.
 
 ```lua
--- @param source - serverID of the player who created the house
--- @param house - the newly created house object
-exports.jo_housing:registerAction('houseCreated', function(source, house)
+-- @param source - serverID of the admin
+-- @param house - the new house object
+exports.jo_housing:registerAction("houseCreated", function(source, house)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseDeleted
-Triggered when a house is deleted .
+When a house is deleted with `/houseManager`.
 
 ```lua
--- @param source - serverID of the player who deleted the house
--- @param house - the house object that was deleted
-exports.jo_housing:registerAction('houseDeleted', function(source, house)
+-- @param source - serverID of the admin
+-- @param house - the deleted house object
+exports.jo_housing:registerAction("houseDeleted", function(source, house)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseEntered
-Triggered when a player enters a house.
+When a player is allowed to enter a house, before they are moved inside.
 
 ```lua
 -- @param source - serverID of the player
--- @param house - the house object being entered
--- @param isVisiting - boolean indicating if the player is visiting
-exports.jo_housing:registerAction('houseEntered', function(source, house, isVisiting)
+-- @param house - the house object
+-- @param isVisiting - true when the player visits an unowned house
+exports.jo_housing:registerAction("houseEntered", function(source, house, isVisiting)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseKeyBought
-Triggered when a new house key is purchased.
+After the owner bought a new key (key mode).
 
 ```lua
 -- @param source - serverID of the player buying the key
 -- @param house - the house object
--- @param price - resolved price paid for the key
+-- @param price - price paid
 -- @param priceIndex - selected price option index
-exports.jo_housing:registerAction('houseKeyBought', function(source, house, price, priceIndex)
+exports.jo_housing:registerAction("houseKeyBought", function(source, house, price, priceIndex)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseLeft
-Triggered when a player leaves a house.
+When a player leaves a `Shell` house.
 
 ```lua
 -- @param source - serverID of the player
--- @param house - the house object being left
-exports.jo_housing:registerAction('houseLeft', function(source, house)
-    -- Your code here
-end)
-```
-
-#### <Badge type="server" text="Server" /> houseLocationMenuOpened
-Triggered when a player opens the house location menu.
-
-```lua
--- @param source - serverID of the player
--- @param houses - array of nearby houses
-exports.jo_housing:registerAction('houseLocationMenuOpened', function(source, houses)
+-- @param house - the house object
+exports.jo_housing:registerAction("houseLeft", function(source, house)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseListedForResale
-Triggered when an owned house is listed for resale.
+After the owner listed the house for resale.
 
 ```lua
--- @param source - serverID of the player listing the house
--- @param house - the house object being listed
--- @param groupOrReason - resale price group or the reason for the listing
-exports.jo_housing:registerAction('houseListedForResale', function(source, house, groupOrReason)
+-- @param source - serverID of the previous owner
+-- @param house - the house object
+-- @param priceGroup - the resale prices (price group)
+exports.jo_housing:registerAction("houseListedForResale", function(source, house, priceGroup)
     -- Your code here
 end)
 ```
 
+#### <Badge type="server" text="Server" /> houseLocationMenuOpened
+When a player opens the menu of a front door.
+
+```lua
+-- @param source - serverID of the player
+-- @param houses - houses of this entrance
+exports.jo_housing:registerAction("houseLocationMenuOpened", function(source, houses)
+    -- Your code here
+end)
+```
 
 #### <Badge type="server" text="Server" /> houseLockChanged
-Triggered when a house lock is changed.
+When the owner changes the lock (key mode).
 
 ```lua
 -- @param source - serverID of the house owner
 -- @param house - the house object
--- @param price - resolved price paid for the lock change
+-- @param price - price paid
 -- @param priceIndex - selected price option index
--- @param success - boolean indicating if lock change was successful
-exports.jo_housing:registerAction('houseLockChanged', function(source, house, price, priceIndex, success)
+-- @param success - true when the lock was changed
+exports.jo_housing:registerAction("houseLockChanged", function(source, house, price, priceIndex, success)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseLockpicked
-Triggered at the end of each lockpick attempt, success or failure (a canceled minigame is a failure). On a failure, one `Config.lockpickItem` has already been removed.
+At the end of each [lockpick](#_3-lockpicking) attempt, success or failure, before the door or storage is opened. A canceled minigame is a failure. On a failure, one `Config.lockpickItem` has already been removed. An attempt refused before the minigame, or expired, does not trigger it.
 
 ```lua
 -- @param source - serverID of the player
 -- @param house - the house object
 -- @param target - "door" or "storage"
--- @param success - boolean, true when the lock was picked
-exports.jo_housing:registerAction('houseLockpicked', function(source, house, target, success)
-    if success then
-        -- ex: alert the police
-        TriggerEvent("my_dispatch:alert", "Burglary at " .. house:getName())
-    end
-end)
-```
-
-#### <Badge type="server" text="Server" /> houseStorageOpened
-Triggered when a player opens house storage.
-
-```lua
--- @param source - serverID of the player
--- @param house - the house object
--- @param invId - inventory ID that was opened
-exports.jo_housing:registerAction('houseStorageOpened', function(source, house, invId)
-    -- Your code here
-end)
-```
-
-#### <Badge type="server" text="Server" /> houseTransfered
-Triggered when house ownership is transferred to another player.
-
-```lua
--- @param source - serverID of the current owner
--- @param toPlayerSrc - serverID of the new owner
--- @param house - the house object being transferred
--- @param transferDone - boolean indicating if transfer was successful
-exports.jo_housing:registerAction('houseTransfered', function(source, toPlayerSrc, house, transferDone)
+-- @param success - true when the lock was picked
+exports.jo_housing:registerAction("houseLockpicked", function(source, house, target, success)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseOwnerChanged
-Triggered every time the owner of a house changes, whatever the reason. Use it to react to any ownership change in one place, for example to empty the house storage (inventory ID `jo_housing_<houseId>`).
+Every time the owner of a house changes, whatever the reason. Use it to react to every change in one place, for example to empty the house storage (inventory ID `jo_housing_<houseId>`).
 
 | `reason` | When |
 | --- | --- |
@@ -931,18 +795,19 @@ Triggered every time the owner of a house changes, whatever the reason. Use it t
 | `rented` | A player rented the house |
 | `transferred` | The owner transferred the house to another player |
 | `sold` | The owner sold the house back to the market |
-| `rentCancelled` | The tenant ended the rental |
+| `rentCancelled` | The tenant ended the rent |
 | `listedForResale` | The owner listed the house for resale |
 | `adminRemoved` | An admin removed the owner |
-| `rentExpired` | The rental expired and the grace period is over |
+| `rentExpired` | The rent expired and the grace period is over |
 | `taxEvicted` | The owner was evicted for unpaid tax |
+| `removed` | Any other removal of the owner |
 
 ```lua
 -- @param house - the house object
--- @param previousOwner - the previous owner ({ identifier, charid, ... }), or false if the house had no owner
--- @param newOwner - the new owner ({ identifier, charid, ... }), or false if the house has no owner anymore
+-- @param previousOwner - the previous owner ({ identifier, charid, ... }), or false
+-- @param newOwner - the new owner ({ identifier, charid, ... }), or false
 -- @param reason - why the owner changed (see the table above)
-exports.jo_housing:registerAction('houseOwnerChanged', function(house, previousOwner, newOwner, reason)
+exports.jo_housing:registerAction("houseOwnerChanged", function(house, previousOwner, newOwner, reason)
     if reason == "rentExpired" then
         local invId = "jo_housing_" .. house.id
         -- Empty the storage invId here
@@ -951,786 +816,881 @@ end)
 ```
 
 :::tip
-An expired rental is processed the next time the house status is checked (house menu opened, rent status requested or rent extension attempted), not at the exact end of the grace period.
+An expired rent is processed the next time the house status is checked (house menu opened, rent status requested or rent paid), not at the exact end of the grace period.
 :::
 
 #### <Badge type="server" text="Server" /> houseOwnerRemoved
-Triggered when an admin removes the owner of a house.
+When an admin removes the owner of a house.
 
 ```lua
--- @param source - serverID of the player or script removing the owner
+-- @param source - serverID of the admin
 -- @param house - the house object
--- @param ownerRemoved - boolean indicating if the owner was successfully removed
-exports.jo_housing:registerAction('houseOwnerRemoved', function(source, house, ownerRemoved)
+-- @param ownerRemoved - true when the owner was removed
+exports.jo_housing:registerAction("houseOwnerRemoved", function(source, house, ownerRemoved)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseSold
-Triggered when an owner sells or leaves a house.
+When the owner sells the house back to the market or ends the rent.
 
 ```lua
--- @param source - serverID of the player selling the house
--- @param house - the house object that was sold
--- @param refundPrice - price refunded to the previous owner
-exports.jo_housing:registerAction('houseSold', function(source, house, refundPrice)
+-- @param source - serverID of the previous owner
+-- @param house - the house object
+-- @param refundPrice - price refunded (nothing for a rent)
+exports.jo_housing:registerAction("houseSold", function(source, house, refundPrice)
+    -- Your code here
+end)
+```
+
+#### <Badge type="server" text="Server" /> houseStorageOpened
+When a player opens the house storage.
+
+```lua
+-- @param source - serverID of the player
+-- @param house - the house object
+-- @param invId - ID of the opened inventory
+exports.jo_housing:registerAction("houseStorageOpened", function(source, house, invId)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseTaxEvicted
-Triggered after an owner loses a house because its tax remained unpaid beyond the grace period.
+After an owner lost a house because its tax stayed unpaid beyond the grace period.
 
 ```lua
--- @param house - the house object that was evicted
+-- @param house - the house object
 -- @param ownerIdentifier - identifier of the previous owner
 -- @param ownerCharId - character ID of the previous owner
 -- @param ownerSource - serverID of the previous owner, or false if offline
-exports.jo_housing:registerAction('houseTaxEvicted', function(house, ownerIdentifier, ownerCharId, ownerSource)
+exports.jo_housing:registerAction("houseTaxEvicted", function(house, ownerIdentifier, ownerCharId, ownerSource)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseTaxPaid
-Triggered after a house-tax payment has been processed.
+After a tax payment was processed.
 
 ```lua
--- @param source - serverID of the player paying the tax
--- @param house - the taxed house
--- @param price - resolved total price for the selected number of periods
+-- @param source - serverID of the player
+-- @param house - the house object
+-- @param price - total price for the selected periods
 -- @param priceIndex - selected price option index
--- @param numPeriods - number of tax periods selected
--- @param success - boolean indicating if the payment was recorded successfully
-exports.jo_housing:registerAction('houseTaxPaid', function(source, house, price, priceIndex, numPeriods, success)
+-- @param numPeriods - number of periods paid
+-- @param success - true when the payment was recorded
+exports.jo_housing:registerAction("houseTaxPaid", function(source, house, price, priceIndex, numPeriods, success)
+    -- Your code here
+end)
+```
+
+#### <Badge type="server" text="Server" /> houseTransfered
+When the owner transfers the house to another player.
+
+```lua
+-- @param source - serverID of the current owner
+-- @param toPlayerSrc - serverID of the new owner
+-- @param house - the house object
+-- @param transferDone - true when the transfer was done
+exports.jo_housing:registerAction("houseTransfered", function(source, toPlayerSrc, house, transferDone)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseUpdated
-Triggered when an existing house is updated .
+When a house is updated with `/houseManager`.
 
 ```lua
--- @param source - serverID of the player who updated the house
+-- @param source - serverID of the admin
 -- @param house - the updated house object
--- @param changeset - table containing the changes made
-exports.jo_housing:registerAction('houseUpdated', function(source, house, changeset)
+-- @param changeset - table of the changed fields
+exports.jo_housing:registerAction("houseUpdated", function(source, house, changeset)
     -- Your code here
 end)
 ```
 
-
 #### <Badge type="server" text="Server" /> houseWardrobeOpened
-Triggered when a player opens house wardrobe.
+When a player is allowed to open the wardrobe, before `Config.openWardrobe` runs on their client.
 
 ```lua
 -- @param source - serverID of the player
 -- @param house - the house object
-exports.jo_housing:registerAction('houseWardrobeOpened', function(source, house)
+exports.jo_housing:registerAction("houseWardrobeOpened", function(source, house)
     -- Your code here
 end)
+```
 
+#### <Badge type="tip" text="Shared" /> interiorsInitialized
+Once the interior catalogue is complete, custom interiors included. Runs on the client and the server.
 
+```lua
+exports.jo_housing:registerAction("interiorsInitialized", function()
+    -- Your code here
+end)
+```
 
 #### <Badge type="server" text="Server" /> keyHoldersPermissionsChanged
-Triggered when the owner changes the key holders permissions of a house (key mode only).
+When the owner changes the key holders permissions (key mode).
 
 ```lua
 -- @param source - serverID of the house owner
 -- @param house - the house object
--- @param permissions - table of the new permissions (storage, wardrobe, addFurnitures, editFurnitures)
-exports.jo_housing:registerAction('keyHoldersPermissionsChanged', function(source, house, permissions)
+-- @param permissions - { storage, wardrobe, addFurnitures, editFurnitures }
+exports.jo_housing:registerAction("keyHoldersPermissionsChanged", function(source, house, permissions)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> knockedOnHouse
-Triggered when someone knocks on a house door.
+When a player knocks on a house.
 
 ```lua
 -- @param source - serverID of the player knocking
--- @param house - the house object being knocked on
--- @param foundSources - array of player sources who were notified (propset: eligible players inside the house, MLO/Zone: notified targets excluding the knocker)
-exports.jo_housing:registerAction('knockedOnHouse', function(source, house, foundSources)
+-- @param house - the house object
+-- @param foundSources - serverIDs notified (Shell: players inside with access; MLO / Zone: other players)
+exports.jo_housing:registerAction("knockedOnHouse", function(source, house, foundSources)
     -- Your code here
 end)
 ```
 
-##### Rental & Keys Actions
-
 #### <Badge type="server" text="Server" /> playerAddedToHouse
-Triggered when a player is added to a house's access list.
+When the owner adds a player to the access list.
 
 ```lua
 -- @param source - serverID of the house owner
 -- @param house - the house object
--- @param playerSrc - serverID of the player being added
--- @param playerName - name of the player being added
-exports.jo_housing:registerAction('playerAddedToHouse', function(source, house, playerSrc, playerName)
+-- @param playerSrc - serverID of the added player
+-- @param playerName - name entered for the player
+exports.jo_housing:registerAction("playerAddedToHouse", function(source, house, playerSrc, playerName)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> playerPermissionsChanged
-Triggered when the permissions for a player on the access list are changed.
+When the owner changes the permissions of a player of the access list.
 
 ```lua
 -- @param source - serverID of the house owner
 -- @param house - the house object
--- @param accessibilityId - ID of the access entry being changed
--- @param permissions - table containing the new permissions
-exports.jo_housing:registerAction('playerPermissionsChanged', function(source, house, accessibilityId, permissions)
+-- @param accessibilityId - ID of the access list entry
+-- @param permissions - { storage, wardrobe, addFurnitures, editFurnitures }
+exports.jo_housing:registerAction("playerPermissionsChanged", function(source, house, accessibilityId, permissions)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> playerRemovedFromHouse
-Triggered when a player is removed from a house's access list.
+When the owner removes a player from the access list.
 
 ```lua
 -- @param source - serverID of the house owner
 -- @param house - the house object
--- @param accessibilityId - ID of the access entry that was removed
--- @param success - boolean indicating if removal was successful
-exports.jo_housing:registerAction('playerRemovedFromHouse', function(source, house, accessibilityId, success)
+-- @param accessibilityId - ID of the removed entry
+-- @param success - true when the entry was removed
+exports.jo_housing:registerAction("playerRemovedFromHouse", function(source, house, accessibilityId, success)
+    -- Your code here
+end)
+```
+
+#### <Badge type="server" text="Server" /> rentPaid
+When a tenant pays the rent.
+
+```lua
+-- @param source - serverID of the tenant
+-- @param house - the house object
+-- @param numPeriods - number of days or weeks paid
+-- @param isDaily - true for a daily rent, false for a weekly rent
+-- @param totalPrice - total price paid
+-- @param priceIndex - selected price option index
+-- @param success - true when the payment was recorded
+exports.jo_housing:registerAction("rentPaid", function(source, house, numPeriods, isDaily, totalPrice, priceIndex, success)
     -- Your code here
 end)
 ```
 
 #### <Badge type="server" text="Server" /> storageLocationSet
-Triggered when a storage location is set in a house.
+When the owner sets the storage location.
 
 ```lua
 -- @param source - serverID of the player
 -- @param house - the house object
 -- @param coords - coordinates of the storage location
-exports.jo_housing:registerAction('storageLocationSet', function(source, house, coords)
+exports.jo_housing:registerAction("storageLocationSet", function(source, house, coords)
     -- Your code here
 end)
 ```
-
-##### Access Management Actions
-
-#### <Badge type="server" text="Server" /> rentPaid
-Triggered when rent is paid for a house.
-
-```lua
--- @param source - serverID of the player paying rent
--- @param house - the house object
--- @param numPeriods - number of periods paid for
--- @param isDaily - boolean indicating if it's daily or weekly rent
--- @param totalPrice - total amount paid
--- @param priceIndex - selected price option index
--- @param success - boolean indicating if payment was successful
-exports.jo_housing:registerAction('rentPaid', function(source, house, numPeriods, isDaily, totalPrice, priceIndex, success)
-    -- Your code here
-end)
-```
-
-#### <Badge type="client" text="Client" /> interiorsInitialized
-Triggered after the shared interior list has been initialized and custom interiors have been added.
-
-```lua
-jo.hook.registerAction('interiorsInitialized', function()
-    -- Your code here
-end)
-```
-
-
-
 
 ### Filters
 
-[Filters](/DeveloperResources/filters) allow you to modify data or control permissions during script execution. Introduced in `v1.2.0`, filters provide a **synchronous** way to intercept and modify script behavior at specific points, unlike events which are asynchronous.
-  
-Below is a complete list of all available filters in the jo_housing script.
+[Filters](/DeveloperResources/filters) synchronously control permissions or replace values. Return the value expected by each filter. The `can…` filters run after the checks of the script (existence of the house, ownership, payment…) and receive its decision first: return `false` to refuse, return the value received to keep the decision of the script. Returning `true` can allow what the script refused, so do it only for players you trust (an admin, for example).
 
-
-#### <Badge type="server" text="Server" /> addFurnitures
-Allows you to add custom furniture categories and items to the housing system.
+#### <Badge type="tip" text="Shared" /> addFurnitures
+Adds furniture categories and props to the catalogue. Read once, 1 second after the resource starts, on the client and the server: register it on both sides. Prefer the [`addFurnitures` export](#addfurnitures-1).
 
 ```lua
--- @param customFurnitures - empty table by default
--- @return table - table with custom furniture categories
-exports.jo_housing:registerFilter('addFurnitures', function(customFurnitures)
-    -- Add your custom furniture categories
-    customFurnitures.custom_electronics = {
-        "p_tv01x",
-        "p_radio01x", 
-        "p_lamp_handheld01x"
-    }
-    
-    customFurnitures.outdoor_furniture = {
-        "p_bench05x",
-        "p_campfire01x",
-        "p_tent01x"
-    }
-    
+-- @param customFurnitures - empty table
+-- @return table - { categoryKey = { modelName, ... } }
+exports.jo_housing:registerFilter("addFurnitures", function(customFurnitures)
+    customFurnitures.custom_electronics = { "p_tv01x", "p_radio01x", "p_lamp_handheld01x" }
+    customFurnitures.outdoor_furniture = { "p_bench05x", "p_campfire01x", "p_tent01x" }
     return customFurnitures
 end)
 ```
 
-:::tip 💡 Custom Furniture Pricing
-Don't forget to configure pricing for your custom categories in [`Config.furnituresCategoriesPrices`](#furniture-configuration) or specific items in [`Config.furnituresPrices`](#furniture-configuration).
+Give the new categories a price in `furnitures.lua` (`Config.furnituresCategoriesPrices`, or `Config.furnituresPrices` by prop), or with the [`addFurnituresPrices`](#addfurnituresprices) export.
+
+#### <Badge type="tip" text="Shared" /> addInteriors
+Adds interiors to the catalogue of `Shell` houses. Read 2 seconds after the resource starts, on the client and the server: register it on both sides.
 
 ```lua
--- In your overwriteConfig.lua
-Config.furnituresCategoriesPrices.custom_electronics = {
-    money = 250,
-    gold = 3
-}
-
-Config.furnituresCategoriesPrices.outdoor_furniture = {
-    money = 75,
-    gold = 1
-}
-```
-:::
-
-#### <Badge type="server" text="Server" /> addInteriors
-Allows you to add custom interior configurations to the housing system.
-
-```lua
--- @param customInteriors - empty table by default
--- @return table - table with custom interior configurations
-exports.jo_housing:registerFilter('addInteriors', function(customInteriors)
-    -- Add your custom interiors
+-- @param customInteriors - empty table
+-- @return table - { interiorKey = interior }
+exports.jo_housing:registerFilter("addInteriors", function(customInteriors)
     customInteriors.my_custom_cabin = {
         entries = {
-            vec4(2.022125, -0.556265, 1.696404, 91.094)  -- Main door spawn point (relative to interior origin)
+            vec4(2.022125, -0.556265, 1.696404, 91.094) -- main door, relative to the interior origin
         },
-        propset = "my_custom_cabin",     -- Interior propset/MLO name
-        category = "shack",              -- Interior category (house, shack, manor, flat, rock_shack, worker)
-        numberRoom = 2,                  -- Number of rooms in the interior
-        insideDoors = {                  -- Optional: Interior working doors configuration
-            { 
-                model = "p_door04x", 
-                position = vec3(0.062589, -4.6552873, 0.738253) 
-            },
-            { 
-                model = "p_door04x", 
-                position = vec3(-1.473662, -4.661302, 0.738253) 
-            },
+        propset = "my_custom_cabin", -- propset name
+        category = "shack",          -- house, shack, manor, flat, rock_shack or worker
+        numberRoom = 2,
+        insideDoors = {              -- optional: interior doors that players can open
+            { model = "p_door04x", position = vec3(0.062589, -4.6552873, 0.738253) },
+            { model = "p_door04x", position = vec3(-1.473662, -4.661302, 0.738253) },
         }
     }
-    
+
     customInteriors.luxury_penthouse = {
-        entries = {
-            vec4(0.0, 0.0, 2.0, 180.0)  -- Main door spawn point (relative to interior origin)
-        },
-        propset = "luxury_penthouse_mlo",
+        entries = { vec4(0.0, 0.0, 2.0, 180.0) },
+        propset = "luxury_penthouse",
         category = "manor",
         numberRoom = 8,
-        -- insideDoors is optional - omit if no working interior doors needed
     }
-    
+
     return customInteriors
 end)
 ```
 
-**Interior Properties:**
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `entries` | `table` | ✅ | The main door spawn point (`vec4` with heading), relative to the interior origin. Only the first entry is used. |
+| `propset` | `string` | ✅ | Name of the propset. |
+| `category` | `string` | ✅ | `house`, `shack`, `manor`, `flat`, `rock_shack`, `worker`, or a new category (its name is the text `int_cat_<category>`, see [`addLang`](#addlang)). |
+| `numberRoom` | `number` | ✅ | Number of rooms, used to sort the interiors in `/houseManager`. |
+| `insideDoors` | `table` | ❌ | Interior doors left free, `{ model, position? }`: with a position, only the door at this position; without, every door of this model. |
 
-| Property      | Type     | Required | Description                                                                                                                               |
-| ------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `entries`     | `table`  | ✅        | Array containing the main door spawn point (vec4 with heading). Only the first entry is used, coordinates are relative to interior origin |
-| `propset`     | `string` | ✅        | Interior propset/MLO resource name                                                                                                        |
-| `category`    | `string` | ✅        | Interior category: `house`, `shack`, `manor`, `flat`, `rock_shack`, `worker`                                                              |
-| `numberRoom`  | `number` | ✅        | Number of rooms in the interior                                                                                                           |
-| `insideDoors` | `table`  | ❌        | Optional array of interior doors with `model` and `position` properties                                                                   |
-
-:::tip 💡 Interior Configuration
-- Configure furniture limits for your custom interiors using [`Config.interiorsMaxFurnitures`](#interior-configuration) or category limits with [`Config.interiorsCategoriesMaxFurnitures`](#interior-configuration)
-- Test your interior coordinates thoroughly - use `/houseManager` visit mode to preview placement
-- Interior categories affect available furniture limits and UI organization
-
-```lua
--- In your overwriteConfig.lua
-Config.interiorsMaxFurnitures.my_custom_cabin = 150
-Config.interiorsCategoriesMaxFurnitures.luxury = 300  -- If you add a custom category
-```
-:::
-
+Set the furniture limit of the new interiors in `interiors.lua` (`Config.interiorsMaxFurnitures`, or by category with `Config.interiorsCategoriesMaxFurnitures`). Preview their placement with the visit mode of `/houseManager`.
 
 #### <Badge type="server" text="Server" /> canAddPlayerToHouse
-Controls who can add players to a house's access list.
+Before the owner adds a player to the access list.
 
 ```lua
--- @param canAdd - boolean indicating if the action is allowed by default
--- @param source - serverID of the player adding someone
+-- @param canAdd - decision of the script (owner only)
+-- @param source - serverID of the house owner
 -- @param houseId - ID of the house
--- @param playerSrc - serverID of the player being added
--- @param playerName - name of the player being added
-exports.jo_housing:registerFilter('canAddPlayerToHouse', function(canAdd, source, houseId, playerSrc, playerName)
+-- @param playerSrc - serverID of the player to add
+-- @param playerName - name entered for the player
+-- @return boolean
+exports.jo_housing:registerFilter("canAddPlayerToHouse", function(canAdd, source, houseId, playerSrc, playerName)
     return canAdd
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canBuyFurniture
-Controls who can buy furniture.
+Before a player buys a piece of furniture, once the price is resolved.
 
 ```lua
--- @param canBuy - boolean indicating if the action is allowed by default
+-- @param canBuy - decision of the script (owner or furniture permission, payment possible)
 -- @param source - serverID of the player
--- @param furniture - furniture model/object data
+-- @param furniture - model name of the furniture
 -- @param houseId - ID of the house
--- @param price - resolved price for the furniture
+-- @param price - price to pay
 -- @param priceIndex - selected price option index
--- @param categoryKey - category key of the furniture
-exports.jo_housing:registerFilter('canBuyFurniture', function(canBuy, source, furniture, houseId, price, priceIndex, categoryKey)
+-- @param categoryKey - category of the furniture
+-- @return boolean
+exports.jo_housing:registerFilter("canBuyFurniture", function(canBuy, source, furniture, houseId, price, priceIndex, categoryKey)
     return canBuy
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canBuyHouse
-Controls who can buy a house.
+Before a player buys or rents a house, once the price is resolved.
 
 ```lua
--- @param canBuy - boolean indicating if the action is allowed by default
+-- @param canBuy - decision of the script (house without owner, payment possible)
 -- @param source - serverID of the player
--- @param houseId - ID of the house being purchased
--- @param price - resolved price for the house
+-- @param houseId - ID of the house
+-- @param price - price to pay
 -- @param priceIndex - selected price option index
--- @param period - for rentals, number of periods the player is paying for
-exports.jo_housing:registerFilter('canBuyHouse', function(canBuy, source, houseId, price, priceIndex, period)
+-- @param period - number of days or weeks for a rent
+-- @return boolean
+exports.jo_housing:registerFilter("canBuyHouse", function(canBuy, source, houseId, price, priceIndex, period)
     return canBuy
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canDeleteFurniture
-Controls who can delete furniture from a house.
+Before a piece of furniture is deleted.
 
 ```lua
--- @param canDelete - boolean indicating if the action is allowed by default
+-- @param canDelete - decision of the script (owner or "edit furniture" permission)
 -- @param source - serverID of the player
 -- @param furnitureId - ID of the furniture
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canDeleteFurniture', function(canDelete, source, furnitureId, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canDeleteFurniture", function(canDelete, source, furnitureId, houseId)
     return canDelete
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canDeleteHouse
-Controls who can delete houses.
+Before a house is deleted with `/houseManager`. **Allowed by default**: restrict it to your admins ([example](#restrict-house-administration)).
 
 ```lua
--- @param canDelete - boolean indicating if the action is allowed by default
+-- @param canDelete - true by default
 -- @param source - serverID of the player
--- @param houseData - table containing house data
-exports.jo_housing:registerFilter('canDeleteHouse', function(canDelete, source, houseData)
+-- @param house - the house object
+-- @return boolean
+exports.jo_housing:registerFilter("canDeleteHouse", function(canDelete, source, house)
     return canDelete
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canEnterBuildMode
-Controls who can enter build mode in a house.
+Before a player enters build mode.
 
 ```lua
--- @param canEnter - boolean indicating if the action is allowed by default
+-- @param canEnter - decision of the script (owner or furniture permission)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canEnterBuildMode', function(canEnter, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canEnterBuildMode", function(canEnter, source, houseId)
     return canEnter
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canEnterHouse
-Controls who can enter a house. By default: the owner, the access list when the house is set to "List", everyone when it is set to "Everyone" (a key in key mode), a player let in after knocking, or after picking the lock. Only houses without owner can be visited.
-Door toggling for owned `MLO` and `Zone` houses is handled separately by `canToggleHouseDoor`.
+Before a player enters a house. By default: the owner, the access list when the house is set to **List**, everyone when it is set to **Everyone**; in key mode, a valid key unless the house is set to **Everyone**; a player let in after knocking, or after picking the lock. Only houses without owner can be visited. The doors of `MLO` and `Zone` houses use [`canToggleHouseDoor`](#cantogglehousedoor).
 
 ```lua
--- @param canEnter - boolean indicating if the action is allowed by default
+-- @param canEnter - decision of the script
 -- @param source - serverID of the player
--- @param houseId - ID of the house being entered
-exports.jo_housing:registerFilter('canEnterHouse', function(canEnter, source, houseId)
+-- @param houseId - ID of the house
+-- @return boolean
+exports.jo_housing:registerFilter("canEnterHouse", function(canEnter, source, houseId)
     return canEnter
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canEvictForUnpaidTax
-Controls whether an owner can be evicted when a house tax remains unpaid beyond the grace period. Return `false` to suspend the eviction; the owner keeps the house and the client receives an eviction-suspended status.
+Before an owner is evicted for unpaid tax. Return `false` to suspend the eviction: the owner keeps the house and the menu shows "eviction suspended".
 
 ```lua
--- @param canEvict - boolean indicating if the eviction is allowed by default
--- @param house - the house object that is overdue
+-- @param canEvict - true by default
+-- @param house - the overdue house object
 -- @param ownerIdentifier - identifier of the owner
 -- @param ownerCharId - character ID of the owner
-exports.jo_housing:registerFilter('canEvictForUnpaidTax', function(canEvict, house, ownerIdentifier, ownerCharId)
+-- @return boolean
+exports.jo_housing:registerFilter("canEvictForUnpaidTax", function(canEvict, house, ownerIdentifier, ownerCharId)
+    -- ex: protect some characters, or every owner during an event
+    if exports.your_staff_system:isTaxProtected(ownerIdentifier, ownerCharId) then
+        return false
+    end
     return canEvict
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canGetPlayersAccessibilityList
-Controls who can retrieve the list of players with access to a house.
+Before the access list is sent to a player.
 
 ```lua
--- @param canGet - boolean indicating if the action is allowed by default
--- @param source - serverID of the player requesting the list
+-- @param canGet - decision of the script (owner only)
+-- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canGetPlayersAccessibilityList', function(canGet, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canGetPlayersAccessibilityList", function(canGet, source, houseId)
     return canGet
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canListHouseForResale
-Controls who can list a house for resale.
+Before the owner lists a house for resale, once its prices are validated.
 
 ```lua
--- @param canList - boolean indicating if the action is allowed by default
--- @param source - serverID of the player
+-- @param canList - true (the owner is already checked)
+-- @param source - serverID of the owner
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canListHouseForResale', function(canList, source, houseId)
+-- @param priceGroup - the resale prices (price group)
+-- @return boolean
+exports.jo_housing:registerFilter("canListHouseForResale", function(canList, source, houseId, priceGroup)
     return canList
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canLockpickDoors
-Controls who can start picking the lock of a house door (`Shell` entrance, `MLO` or `Zone` door). Everyone by default. The house must have an owner and the player must hold `Config.lockpickItem`, whatever the filter returns.
+Before a player starts to [pick the lock](#_3-lockpicking) of a house door (`Shell` entrance, `MLO` or `Zone` door). Allowed by default. Lockpicking must be enabled, the house must have an owner and the player must hold `Config.lockpickItem`, whatever the filter returns. Called once per attempt.
 
 ```lua
--- @param canLockpick - boolean indicating if the action is allowed by default
+-- @param canLockpick - decision of the script (true when allowed)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canLockpickDoors', function(canLockpick, source, houseId)
-    -- ex: forbid the lockpick to a job
+-- @return boolean
+exports.jo_housing:registerFilter("canLockpickDoors", function(canLockpick, source, houseId)
     if jo.framework:getJob(source) == "doctor" then return false end
     return canLockpick
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canLockpickStorage
-Controls who can start picking the lock of a house storage. Everyone by default. The house must have an owner and a storage, and the player must hold `Config.lockpickItem`, whatever the filter returns.
+Before a player starts to [pick the lock](#_3-lockpicking) of a house storage. Same rules as [`canLockpickDoors`](#canlockpickdoors), and the house must have a storage.
 
 ```lua
--- @param canLockpick - boolean indicating if the action is allowed by default
+-- @param canLockpick - decision of the script (true when allowed)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canLockpickStorage', function(canLockpick, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canLockpickStorage", function(canLockpick, source, houseId)
     return canLockpick
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canMoveFurniture
-Controls who can move furniture in a house.
+Before a piece of furniture is moved.
 
 ```lua
--- @param canMove - boolean indicating if the action is allowed by default
+-- @param canMove - decision of the script (owner or "edit furniture" permission)
 -- @param source - serverID of the player
 -- @param furnitureId - ID of the furniture
 -- @param houseId - ID of the house
--- @param relPos - new relative position for the furniture
--- @param relRot - new relative rotation for the furniture
-exports.jo_housing:registerFilter('canMoveFurniture', function(canMove, source, furnitureId, houseId, relPos, relRot)
+-- @param relPos - new position, relative to the house
+-- @param relRot - new rotation
+-- @return boolean
+exports.jo_housing:registerFilter("canMoveFurniture", function(canMove, source, furnitureId, houseId, relPos, relRot)
     return canMove
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canOpenHouseLocationMenu
-Controls who can open the house location menu.
+Before the menu of a front door opens.
 
 ```lua
--- @param canOpen - boolean indicating if the action is allowed by default
+-- @param canOpen - true by default
 -- @param source - serverID of the player
--- @param houses - array of nearby houses
-exports.jo_housing:registerFilter('canOpenHouseLocationMenu', function(canOpen, source, houses)
+-- @param houses - houses of this entrance
+-- @return boolean
+exports.jo_housing:registerFilter("canOpenHouseLocationMenu", function(canOpen, source, houses)
     return canOpen
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canOpenHouseStorage
-Controls who can open a house's storage.
+Before the house storage opens.
 
 ```lua
--- @param canOpenStorage - boolean indicating if the action is allowed by default
+-- @param canOpenStorage - decision of the script (access and storage permission, or a picked lock)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canOpenHouseStorage', function(canOpenStorage, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canOpenHouseStorage", function(canOpenStorage, source, houseId)
     return canOpenStorage
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canOpenHouseWardrobe
-Controls who can open a house's wardrobe.
+Before the house wardrobe opens.
 
 ```lua
--- @param canOpen - boolean indicating if the action is allowed by default
+-- @param canOpen - decision of the script (access and wardrobe permission)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canOpenHouseWardrobe', function(canOpen, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canOpenHouseWardrobe", function(canOpen, source, houseId)
     return canOpen
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canPayHouseTax
-Controls whether an owner can pay the tax of a house after the payment has been validated and the price has been resolved.
+Before a tax payment, once the price is resolved.
 
 ```lua
--- @param canPay - boolean indicating if the payment is allowed by default
--- @param source - serverID of the player paying the tax
+-- @param canPay - decision of the script (payment possible)
+-- @param source - serverID of the player
 -- @param houseId - ID of the house
--- @param price - resolved total price for the selected number of periods
+-- @param price - total price for the selected periods
 -- @param priceIndex - selected price option index
--- @param numPeriods - number of tax periods selected
-exports.jo_housing:registerFilter('canPayHouseTax', function(canPay, source, houseId, price, priceIndex, numPeriods)
+-- @param numPeriods - number of periods selected
+-- @return boolean
+exports.jo_housing:registerFilter("canPayHouseTax", function(canPay, source, houseId, price, priceIndex, numPeriods)
     return canPay
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canPlaceFurniture
-Controls who can place furniture in a house.
+Before a piece of furniture is paid and placed.
 
 ```lua
--- @param canPlace - boolean indicating if the action is allowed by default
+-- @param canPlace - decision of the script (owner or furniture permission, furniture limit, payment possible)
 -- @param source - serverID of the player
--- @param furniture - furniture model/object data
+-- @param furniture - model name of the furniture
 -- @param houseId - ID of the house
--- @param relPos - relative position where furniture will be placed
--- @param relRot - relative rotation of the furniture
--- @param price - resolved price for the furniture
+-- @param relPos - position, relative to the house
+-- @param relRot - rotation
+-- @param price - price to pay
 -- @param priceIndex - selected price option index
--- @param categoryKey - category key of the furniture
-exports.jo_housing:registerFilter('canPlaceFurniture', function(canPlace, source, furniture, houseId, relPos, relRot, price, priceIndex, categoryKey)
+-- @param categoryKey - category of the furniture
+-- @return boolean
+exports.jo_housing:registerFilter("canPlaceFurniture", function(canPlace, source, furniture, houseId, relPos, relRot, price, priceIndex, categoryKey)
     return canPlace
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canRemoveHouseOwner
-Controls who can remove the owner from a house.
+Before an admin removes the owner of a house. **Allowed by default**: restrict it to your admins ([example](#restrict-house-administration)).
 
 ```lua
--- @param canRemove - boolean indicating if the action is allowed by default
+-- @param canRemove - true by default
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canRemoveHouseOwner', function(canRemove, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canRemoveHouseOwner", function(canRemove, source, houseId)
     return canRemove
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canRemovePlayerFromHouse
-Controls who can remove players from a house's access list.
+Before the owner removes a player from the access list.
 
 ```lua
--- @param canRemove - boolean indicating if the action is allowed by default
--- @param source - serverID of the player
+-- @param canRemove - decision of the script (owner only)
+-- @param source - serverID of the house owner
 -- @param houseId - ID of the house
--- @param accessibilityId - ID of the access entry to remove
-exports.jo_housing:registerFilter('canRemovePlayerFromHouse', function(canRemove, source, houseId, accessibilityId)
+-- @param accessibilityId - ID of the entry to remove
+-- @return boolean
+exports.jo_housing:registerFilter("canRemovePlayerFromHouse", function(canRemove, source, houseId, accessibilityId)
     return canRemove
 end)
 ```
 
 #### <Badge type="client" text="Client" /> canSeeBlipForHouse
-Controls if a blip should be created for a specific house on the client.
-This filter is evaluated locally for each house after the global `canSeeHousesBlips` filter has allowed blips.
+Before the blip of a house is created on the client, after [`canSeeHousesBlips`](#canseehousesblips) allowed the blips.
 
 ```lua
--- @param canSee - boolean indicating if the blip is visible by default
--- @param house - house object
-jo.hook.registerFilter('canSeeBlipForHouse', function(canSee, house)
+-- @param canSee - true by default
+-- @param house - the house object
+-- @return boolean
+exports.jo_housing:registerFilter("canSeeBlipForHouse", function(canSee, house)
     if not canSee then return false end
-
-    -- Example: only show blips for houses owned by the current player
+    -- ex: only show the houses owned by the player
     return house:isOwner()
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canSeeHousesBlips
-Controls if the player can see housing blips at all.
-This filter is called once when the player's housing data is initialized, before houses are sent to the client.
+Whether a player sees the housing blips at all. Called once, when the houses are sent to the player.
 
 ```lua
--- @param canSee - boolean indicating if housing blips are visible by default
+-- @param canSee - true by default
 -- @param source - serverID of the player
-exports.jo_housing:registerFilter('canSeeHousesBlips', function(canSee, source)
+-- @return boolean
+exports.jo_housing:registerFilter("canSeeHousesBlips", function(canSee, source)
     return canSee
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canSellHouse
-Controls who can sell a house.
+Before the owner sells the house back to the market or ends the rent.
 
 ```lua
--- @param canSell - boolean indicating if the action is allowed by default
+-- @param canSell - decision of the script (owner only)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canSellHouse', function(canSell, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canSellHouse", function(canSell, source, houseId)
     return canSell
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canSetDressingLocation
-Controls who can set a dressing room location inside a house.
+Before the dressing room location is saved.
 
 ```lua
--- @param canSet - boolean indicating if the action is allowed by default
+-- @param canSet - decision of the script (owner only)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
--- @param coords - coordinates for the dressing location
-exports.jo_housing:registerFilter('canSetDressingLocation', function(canSet, source, houseId, coords)
+-- @param coords - coordinates of the dressing location
+-- @return boolean
+exports.jo_housing:registerFilter("canSetDressingLocation", function(canSet, source, houseId, coords)
     return canSet
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canSetStorageLocation
-Controls who can set a storage location inside a house.
+Before the storage location is saved.
 
 ```lua
--- @param canSet - boolean indicating if the action is allowed by default
+-- @param canSet - decision of the script (owner only)
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
--- @param coords - coordinates for the storage location
-exports.jo_housing:registerFilter('canSetStorageLocation', function(canSet, source, houseId, coords)
+-- @param coords - coordinates of the storage location
+-- @return boolean
+exports.jo_housing:registerFilter("canSetStorageLocation", function(canSet, source, houseId, coords)
     return canSet
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canToggleHouseDoor
-Controls who can open or close an owned `MLO` or `Zone` house door.
-This filter is evaluated by the dedicated server door-toggle callback, separately from `canEnterHouse`.
+Before a player opens or closes a door of an owned `MLO` or `Zone` house. By default: in key mode, a valid key (owner included) unless the house is set to **Everyone**; otherwise **Everyone**, the owner, or the access list when the house is set to **List**; or a picked lock.
 
 ```lua
--- @param canToggle - boolean indicating if the action is allowed by default
+-- @param canToggle - decision of the script
 -- @param source - serverID of the player
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canToggleHouseDoor', function(canToggle, source, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canToggleHouseDoor", function(canToggle, source, houseId)
     return canToggle
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canTransferHouse
-Controls who can transfer house ownership.
+Before the owner transfers the house.
 
 ```lua
--- @param canTransfer - boolean indicating if the action is allowed by default
+-- @param canTransfer - decision of the script (owner only)
 -- @param source - serverID of the current owner
 -- @param toPlayerSrc - serverID of the player receiving the house
--- @param houseId - ID of the house being transferred
-exports.jo_housing:registerFilter('canTransferHouse', function(canTransfer, source, toPlayerSrc, houseId)
+-- @param houseId - ID of the house
+-- @return boolean
+exports.jo_housing:registerFilter("canTransferHouse", function(canTransfer, source, toPlayerSrc, houseId)
     return canTransfer
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canUpdateAccessibility
-Controls who can update a house's accessibility settings.
+Before the owner changes who has access to the house.
 
 ```lua
--- @param canUpdate - boolean indicating if the action is allowed by default
+-- @param canUpdate - decision of the script (owner only)
 -- @param source - serverID of the player
--- @param accessibilityType - type of access ("everyone", "list", or "onlyMe")
+-- @param accessibilityType - "onlyMe", "list" or "everyone"
 -- @param houseId - ID of the house
-exports.jo_housing:registerFilter('canUpdateAccessibility', function(canUpdate, source, accessibilityType, houseId)
+-- @return boolean
+exports.jo_housing:registerFilter("canUpdateAccessibility", function(canUpdate, source, accessibilityType, houseId)
     return canUpdate
 end)
 ```
 
-
 #### <Badge type="server" text="Server" /> canUpdateKeyHoldersPermissions
-Controls who can update the key holders permissions of a house (key mode only).
+Before the owner changes the key holders permissions (key mode).
 
 ```lua
--- @param canUpdate - boolean indicating if the action is allowed by default (only the owner)
--- @param source - serverID of the player making the changes
+-- @param canUpdate - decision of the script (owner only)
+-- @param source - serverID of the player
 -- @param houseId - ID of the house
--- @param permissions - table of the new permissions (storage, wardrobe, addFurnitures, editFurnitures)
-exports.jo_housing:registerFilter('canUpdateKeyHoldersPermissions', function(canUpdate, source, houseId, permissions)
+-- @param permissions - { storage, wardrobe, addFurnitures, editFurnitures }, already cleaned
+-- @return boolean
+exports.jo_housing:registerFilter("canUpdateKeyHoldersPermissions", function(canUpdate, source, houseId, permissions)
     return canUpdate
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canUpdatePlayerPermissions
-Controls who can update permissions for a player on a house's access list.
+Before the owner changes the permissions of a player of the access list.
 
 ```lua
--- @param canUpdate - boolean indicating if the action is allowed by default
--- @param source - serverID of the player making the changes
+-- @param canUpdate - decision of the script (owner only)
+-- @param source - serverID of the player
 -- @param houseId - ID of the house
--- @param accessibilityId - ID of the access entry being changed
--- @param permissions - table of the new permissions
-exports.jo_housing:registerFilter('canUpdatePlayerPermissions', function(canUpdate, source, houseId, accessibilityId, permissions)
+-- @param accessibilityId - ID of the access list entry
+-- @param permissions - { storage, wardrobe, addFurnitures, editFurnitures }, already cleaned
+-- @return boolean
+exports.jo_housing:registerFilter("canUpdatePlayerPermissions", function(canUpdate, source, houseId, accessibilityId, permissions)
     return canUpdate
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canUpsertHouse
-Controls who can create or update houses.
+Before a house is created or updated with `/houseManager`. **Allowed by default**: restrict it to your admins ([example](#restrict-house-administration)).
 
 ```lua
--- @param canUpsert - boolean indicating if the action is allowed by default
+-- @param canUpsert - true by default
 -- @param source - serverID of the player
--- @param houseId - ID of the house (nil for creation)
--- @param changesetOrHouseData - changes to apply or full house data for creation
-exports.jo_housing:registerFilter('canUpsertHouse', function(canUpsert, source, houseId, changesetOrHouseData)
+-- @param houseId - ID of the house, nil for a creation
+-- @param changesetOrHouseData - changed fields, or the full data of a new house
+-- @return boolean
+exports.jo_housing:registerFilter("canUpsertHouse", function(canUpsert, source, houseId, changesetOrHouseData)
     return canUpsert
 end)
 ```
 
 #### <Badge type="server" text="Server" /> canUseHouseManagerCommand
-Controls who can use the `/houseManager` command to create and manage houses.
+Whether a player may open `/houseManager`. It only protects the command: protect the server actions with [`canUpsertHouse`](#canupserthouse), [`canDeleteHouse`](#candeletehouse) and [`canRemoveHouseOwner`](#canremovehouseowner).
 
 ```lua
--- @param canUse - boolean indicating if the action is allowed by default
+-- @param canUse - true by default
 -- @param source - serverID of the player
-exports.jo_housing:registerFilter('canUseHouseManagerCommand', function(canUse, source)
-    -- Example: Only allow admins
-    local isAdmin = exports.your_permission_system:isAdmin(source)
-    return isAdmin
+-- @return boolean
+exports.jo_housing:registerFilter("canUseHouseManagerCommand", function(canUse, source)
+    return canUse and exports.your_permission_system:isAdmin(source)
+end)
+```
+
+#### <Badge type="client" text="Client" /> furnitureThumbnail
+The image shown for a piece of furniture in the build mode catalogue.
+
+```lua
+-- @param thumbnail - URL of the image
+-- @param furniture - model name of the furniture
+-- @param categoryKey - category of the furniture
+-- @return string - URL of the image
+exports.jo_housing:registerFilter("furnitureThumbnail", function(thumbnail, furniture, categoryKey)
+    if categoryKey == "custom_electronics" then
+        return ("nui://my_resource/images/%s.png"):format(furniture)
+    end
+    return thumbnail
 end)
 ```
 
 #### <Badge type="server" text="Server" /> houseTaxPrice
-Allows you to adjust the total price charged for a house-tax payment, for example to apply discounts or tax-free events. The returned value is validated again before the payment is taken.
+The total price of a tax payment, for example for discounts or tax-free events. The prorata of the monthly schedule is already included. The returned price is validated again before the payment.
 
 ```lua
--- @param price - resolved total price for the selected number of periods
--- @param source - serverID of the player paying the tax
--- @param house - the taxed house
--- @param numPeriods - number of tax periods selected
+-- @param price - total price for the selected periods
+-- @param source - serverID of the player
+-- @param house - the house object
+-- @param numPeriods - number of periods selected
 -- @param priceIndex - selected price option index
-exports.jo_housing:registerFilter('houseTaxPrice', function(price, source, house, numPeriods, priceIndex)
+-- @return price
+exports.jo_housing:registerFilter("houseTaxPrice", function(price, source, house, numPeriods, priceIndex)
     return price
 end)
 ```
 
 #### <Badge type="server" text="Server" /> resalePaymentAmount
-Allows you to modify the amount paid to the previous owner when a resale listing is bought.
+What the previous owner receives when a house listed for resale is bought (to take a commission, for example).
 
 ```lua
--- @param amount - default resale payment amount
+-- @param amount - price paid by the buyer, without the items kept
 -- @param previousOwnerSource - serverID of the previous owner, or false if offline
 -- @param previousOwnerIdentifier - identifier of the previous owner
 -- @param previousOwnerCharId - character ID of the previous owner
 -- @param buyerSource - serverID of the buyer
--- @param house - house object
+-- @param house - the house object
 -- @param priceIndex - selected price option index
-exports.jo_housing:registerFilter('resalePaymentAmount', function(amount, previousOwnerSource, previousOwnerIdentifier, previousOwnerCharId, buyerSource, house, priceIndex)
+-- @return price
+exports.jo_housing:registerFilter("resalePaymentAmount", function(amount, previousOwnerSource, previousOwnerIdentifier, previousOwnerCharId, buyerSource, house, priceIndex)
     return amount
 end)
 ```
 
-:::details Example of job lock for VORP
-```lua
-AllowedJobs = {
-    houser = true,
-    houseManager = true,
-}
+### Exports
 
-exports.jo_housing:registerFilter('canUseHouseManagerCommand', function(canUse, source)
-    local job = jo.framework:getJob(source)
-    if AllowedJobs[job] then
-      return canUse
-    else
-      jo.notif.rightError("You don't have the right job to use the house manager")
-      return false
-    end
+#### <Badge type="tip" text="Shared" /> addFurnitures
+Adds furniture to the catalogue from your resource. The props are added to the category of the same name (created if needed), without duplicates, and removed when your resource stops. Call it on the client and the server, each time `jo_housing` starts ([example](#add-furniture-from-a-resource)).
+
+```lua
+-- @param furnitures - { categoryKey = { modelName, ... } }
+-- @param categoriesIcons - optional, { categoryKey = image URL } for the category icons
+exports.jo_housing:addFurnitures(furnitures, categoriesIcons)
+```
+
+#### <Badge type="tip" text="Shared" /> addFurnituresPrices
+Sets the prices of furniture categories and props, like `Config.furnituresCategoriesPrices` and `Config.furnituresPrices`.
+
+```lua
+-- @param categoriesPrices - optional, { categoryKey = price }
+-- @param furnituresPrices - optional, { modelName = price }
+exports.jo_housing:addFurnituresPrices(categoriesPrices, furnituresPrices)
+```
+
+#### <Badge type="tip" text="Shared" /> addLang
+Adds or replaces texts of the script (texts of an add-on, or a translation).
+
+```lua
+-- @param lang - { key = text }
+exports.jo_housing:addLang({ fur_cat_western_decor = "Western decor" }) -- category names are "fur_cat_<categoryKey>"
+```
+
+#### <Badge type="tip" text="Shared" /> getInteriors
+Export of `jo_housing_interiors`: the catalogue of the `Shell` interiors, read by `jo_housing` on startup.
+
+```lua
+-- @return table - { interiorKey = interior }
+local interiors = exports.jo_housing_interiors:getInteriors()
+```
+
+### Integration examples
+
+#### Restrict house administration
+
+`canUseHouseManagerCommand` only hides the command: restrict the server actions as well.
+
+```lua
+-- server side of your resource, with jo_libs
+local allowedJobs = { realtor = true, houseManager = true }
+
+local function isHouseAdmin(source)
+    return allowedJobs[jo.framework:getJob(source)] == true
+end
+
+jo.onResourceStart("jo_housing", function()
+    exports.jo_housing:registerFilter("canUseHouseManagerCommand", function(canUse, source)
+        if not isHouseAdmin(source) then
+            jo.notif.rightError(source, "You don't have the right job to use the house manager")
+            return false
+        end
+        return canUse
+    end)
+
+    exports.jo_housing:registerFilter("canUpsertHouse", function(canUpsert, source)
+        return canUpsert and isHouseAdmin(source)
+    end)
+
+    exports.jo_housing:registerFilter("canDeleteHouse", function(canDelete, source)
+        return canDelete and isHouseAdmin(source)
+    end)
+
+    exports.jo_housing:registerFilter("canRemoveHouseOwner", function(canRemove, source)
+        return canRemove and isHouseAdmin(source)
+    end)
 end)
 ```
-:::
 
+#### Connect wardrobe, stable and wagon
 
+These functions are in `global.lua` and run on the client: the wardrobe once the server allowed the player, the stable and the wagon when the player uses their marker.
 
+```lua
+-- config/custom/global.lua
+Config.openWardrobe = function()
+    exports.jo_clothingstore:openWardrobe() -- ex: JumpOn Clothing Store
+end
 
+Config.openStable = function(stableLocation, stableSpawnLocation)
+    TriggerEvent("your_stable_resource:openStable", stableLocation, stableSpawnLocation)
+end
 
+Config.openWagon = function(wagonLocation, wagonSpawnLocation)
+    TriggerEvent("your_wagon_resource:openWagon", wagonLocation, wagonSpawnLocation)
+end
+```
 
+#### Add furniture from a resource
 
+The [Housing - More furniture](housing-more-furniture) add-on works this way. In a shared script of your resource (client and server), with `jo_libs`:
 
+```lua
+-- Sent on each start of jo_housing: it drops them when your resource stops
+jo.onResourceStart("jo_housing", function()
+    exports.jo_housing:addFurnitures(
+        { western_decor = { "p_spittoon01x", "p_horseshoe01x", "p_banjo01x" } },
+        { western_decor = "nui://my_resource/images/western_decor.webp" }
+    )
+    exports.jo_housing:addFurnituresPrices(
+        { western_decor = { money = 75, gold = 1 } }, -- price of the category
+        { p_banjo01x = { money = 150 } }             -- price of one prop
+    )
+    exports.jo_housing:addLang({ fur_cat_western_decor = "Western decor" }) -- name of the category
+end)
+```
 
+#### Customize lockpicking
 
-
+See [Lockpicking](#_3-lockpicking): [change the difficulty](#change-the-difficulty), [replace the minigame](#replace-the-minigame), [restrict who can lockpick](#restrict-who-can-lockpick), [react to an attempt](#react-to-an-attempt) and [disable lockpicking](#disable-lockpicking).

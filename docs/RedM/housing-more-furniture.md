@@ -35,7 +35,7 @@ The furniture of the add-on is bought and placed like the furniture of Housing: 
 
 ## 2. Usage
 
-The furniture is bought in the build mode of Housing, see [Using a house](housing#using-a-house).
+The furniture is bought in the build mode of Housing, see [Furnishing a house](housing#build-mode).
 
 ### Adding furniture
 
