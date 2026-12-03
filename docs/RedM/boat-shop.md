@@ -176,7 +176,7 @@ Purchased boats and their customizations are always persisted. Damage is saved w
 
 ## 3. Configuration
 
-<ScriptConfig scriptPath="redm/boats" />
+<ScriptConfig scriptPath="redm/boat-shop" />
 
 
 ### Customization price priority
