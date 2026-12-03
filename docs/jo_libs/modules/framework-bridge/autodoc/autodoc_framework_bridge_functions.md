@@ -684,6 +684,52 @@ Type : _string_
 
 ---
 
+### <Badge type="server" text="Server" /> jo.framework:getItem()
+
+<!-- @include: ./slots/headers.md#server|jo.framework:getItem -->
+
+Retrieves one specific item instance from a player's inventory or a custom inventory <br>
+
+<!-- @include: ./slots/descriptions.md#server|jo.framework:getItem -->
+
+#### Syntax
+
+```lua
+jo.framework:getItem(source, item, selector, invId)
+```
+
+#### Parameters
+
+`source` : _integer_
+> The source ID of the player
+>
+
+`item` : _string_
+> The name of the item
+>
+
+`selector` : _table_ <BadgeOptional />
+
+> Optional selector containing `id` and/or `metadata`
+>
+
+
+`invId` : _string_ <BadgeOptional />
+> The custom inventory ID. If omitted, the player's inventory is used
+>
+
+#### Return Value
+
+Type : _table|nil_
+
+> The normalized item instance or `nil` if not found
+
+<!-- @include: ./slots/examples.md#server|jo.framework:getItem -->
+
+<!-- @include: ./slots/footers.md#server|jo.framework:getItem -->
+
+---
+
 ### <Badge type="server" text="Server" /> jo.framework:getItemCount()
 
 <!-- @include: ./slots/headers.md#server|jo.framework:getItemCount -->
@@ -984,6 +1030,38 @@ Type : _table|nil_
 <!-- @include: ./slots/examples.md#server|jo.framework:getUserIdentity -->
 
 <!-- @include: ./slots/footers.md#server|jo.framework:getUserIdentity -->
+
+---
+
+### <Badge type="server" text="Server" /> jo.framework:getUserInventoryItems()
+
+<!-- @include: ./slots/headers.md#server|jo.framework:getUserInventoryItems -->
+
+Retrieves all items and weapons from a player's inventory <br>
+
+<!-- @include: ./slots/descriptions.md#server|jo.framework:getUserInventoryItems -->
+
+#### Syntax
+
+```lua
+jo.framework:getUserInventoryItems(source)
+```
+
+#### Parameters
+
+`source` : _integer_
+> The source ID of the player
+>
+
+#### Return Value
+
+Type : _table_
+
+> Return the list of items and weapons with structure: <br>`item.id`: *integer* - The item or weapon ID<br>`item.item`: *string* - The item or weapon name<br>`item.amount`: *integer* - The quantity<br>`item.metadata`: *table* - The metadata<br>`item.type`: *string* - `item` or `weapon`
+
+<!-- @include: ./slots/examples.md#server|jo.framework:getUserInventoryItems -->
+
+<!-- @include: ./slots/footers.md#server|jo.framework:getUserInventoryItems -->
 
 ---
 
@@ -1465,6 +1543,52 @@ Type : _table_
 <!-- @include: ./slots/examples.md#server|jo.framework:revertSkin -->
 
 <!-- @include: ./slots/footers.md#server|jo.framework:revertSkin -->
+
+---
+
+### <Badge type="server" text="Server" /> jo.framework:setItemMetadata()
+
+<!-- @include: ./slots/headers.md#server|jo.framework:setItemMetadata -->
+
+Updates the metadata of one specific item instance (the whole stack) in a player's inventory or a custom inventory <br>
+
+<!-- @include: ./slots/descriptions.md#server|jo.framework:setItemMetadata -->
+
+#### Syntax
+
+```lua
+jo.framework:setItemMetadata(source, itemId, metadata, invId)
+```
+
+#### Parameters
+
+`source` : _integer_
+> The source ID of the player
+>
+
+`itemId` : _integer_
+> The normalized item ID returned by `jo.framework:getItem()`
+>
+
+`metadata` : _table_
+
+> The metadata keys to add or replace. The other keys of the item are kept
+>
+
+
+`invId` : _string_ <BadgeOptional />
+> The custom inventory ID. If omitted, the player's inventory is used
+>
+
+#### Return Value
+
+Type : _boolean_
+
+> Return `true` if the metadata was successfully updated
+
+<!-- @include: ./slots/examples.md#server|jo.framework:setItemMetadata -->
+
+<!-- @include: ./slots/footers.md#server|jo.framework:setItemMetadata -->
 
 ---
 

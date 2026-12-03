@@ -579,7 +579,7 @@ PromptClass:setHoldTime(holdTime)
 
 <!-- @include: ./slots/headers.md#client|PromptClass:setKeyboardKeys -->
 
-Configures the keyboard keys for the prompt. Ensures that the keys are stored in a table, converting a single key to uppercase if needed. <br>
+Configures the keyboard keys for the prompt. Ensures that the keys are stored in a table, converting them to lowercase. <br>
 
 <!-- @include: ./slots/descriptions.md#client|PromptClass:setKeyboardKeys -->
 
@@ -657,7 +657,7 @@ PromptClass:setPrice(price)
 
 <!-- @include: ./slots/headers.md#client|PromptClass:setVisible -->
 
-Sets the visibility of the prompt and updates its enabled state accordingly. <br>
+Sets the visibility of the prompt. A hidden prompt can't be triggered. <br>
 
 <!-- @include: ./slots/descriptions.md#client|PromptClass:setVisible -->
 

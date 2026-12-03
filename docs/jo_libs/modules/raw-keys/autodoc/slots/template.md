@@ -13,9 +13,19 @@
 <!-- #endregion client|jo.rawKeys.getKeyFromVK -->
 
 
+<!-- #region client|jo.rawKeys.getVKFromKey -->
+
+<!-- #endregion client|jo.rawKeys.getVKFromKey -->
+
+
 <!-- #region client|jo.rawKeys.listen -->
 
 <!-- #endregion client|jo.rawKeys.listen -->
+
+
+<!-- #region client|jo.rawKeys.listenAll -->
+
+<!-- #endregion client|jo.rawKeys.listenAll -->
 
 
 <!-- #region client|jo.rawKeys.remove -->

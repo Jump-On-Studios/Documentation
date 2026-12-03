@@ -98,6 +98,11 @@
 <!-- #endregion server|jo.framework:get -->
 
 
+<!-- #region server|jo.framework:getItem -->
+
+<!-- #endregion server|jo.framework:getItem -->
+
+
 <!-- #region server|jo.framework:getItemCount -->
 
 <!-- #endregion server|jo.framework:getItemCount -->
@@ -141,6 +146,11 @@
 <!-- #region server|jo.framework:getUserIdentity -->
 
 <!-- #endregion server|jo.framework:getUserIdentity -->
+
+
+<!-- #region server|jo.framework:getUserInventoryItems -->
+
+<!-- #endregion server|jo.framework:getUserInventoryItems -->
 
 
 <!-- #region server|jo.framework:getUserSkin -->
@@ -211,6 +221,11 @@
 <!-- #region server|jo.framework:revertSkin -->
 
 <!-- #endregion server|jo.framework:revertSkin -->
+
+
+<!-- #region server|jo.framework:setItemMetadata -->
+
+<!-- #endregion server|jo.framework:setItemMetadata -->
 
 
 <!-- #region server|jo.framework:standardizeClothes -->
