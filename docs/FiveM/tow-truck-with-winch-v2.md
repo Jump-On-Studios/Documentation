@@ -14,12 +14,24 @@ Documentation relating to the v2 of the jo_towtruck.
 ## 1. Installation
 Tow Truck with Winch v2 is a standalone script. So you don't need a specific framework to use it. It's also mean **it works with all framework** (Esx, QBCore, VRP, DRP, …).
 
-- Drag and drop the resource in your resources folder
+- Drag and drop the resources in your resources folder
   - jo_towtruck
-- Add it to your server.cfg
+  - jo_towtruck_flatbed (the `flatbed3` truck, in its own resource so jo_towtruck can be restarted without crashing the game)
+- Add them to your server.cfg
+  - `ensure jo_towtruck_flatbed`
   - `ensure jo_towtruck`
 
 Congratulation, the **Tow Truck with Winch v2** script is ready to be use !
+
+### Configuration files
+The configuration is in `jo_towtruck/config/_default.lock`. To edit a file, copy it into `jo_towtruck/config/custom` and edit the copy: it replaces the default file, and your changes are kept when you update the script.
+
+:::details Update from 2.2.0
+* `config.lua` and `lang.lua` are replaced by the `config` folder. Delete them, then copy your changes into the matching files of `config/custom`.
+* `Config.functions` is renamed `Config.hud` (`config/_default.lock/hud.lua`).
+* The `flatbed3` truck is now in the `jo_towtruck_flatbed` resource: add `ensure jo_towtruck_flatbed` to your server.cfg.
+:::
+
 ## 2. Usage
 By default, the script is configured to work with a custom flatbed : `flatbed3` and with the native `slamtruck`. Use your admin menu (or other scripts) to spawn it. To add your own truck, use the [configuration command](#_4-add-a-new-vehicle).
 
@@ -33,6 +45,21 @@ A help message with key will appears at the bottom right of your screen every ti
 7. Once the car on the bed. You have the possibility to attach the car on it. Go near the rear wheel of the truck to have this option. It will automatically store the winch if you didn't do it before. 
 8. Move the bed up from inside the vehicle or near the rear wheels.
 
+While winding, the pulled vehicle turns progressively to arrive in line with the rear of the bed, then goes up the bed straight (`Config.alignWithBed`, enabled by default). The end where the hook is goes first: `neon_f` brings the front first, `neon_b` the rear. A hook on a side or in the middle keeps the end facing the truck.
+
+### Target interactions
+The script works with **ox_target**, **qb-target** or the keys. Choose in `Config.target.system` (`config/_default.lock/target.lua`):
+* `"automatic"` (default): ox_target, else qb-target, else the keys.
+* `"native"`: the keys only.
+* `"ox_target"` or `"qb-target"`: this target script only.
+
+With a target script:
+* The target menu replaces the keys to take, store and attach the hook, attach and detach the vehicle, and move the bed. The options show when aiming anywhere on the truck within `Config.target.distance`.
+* "Take hook" walks the player to the rear of the bed, then onto the bed up to the winch.
+* The winch stays on the keys (`←` / `→`): it moves while the key is held. So does the bed with `Config.keepPressedToMoveBed = true`, and every action from inside the truck.
+* If the target script isn't started, a message is printed in the F8 console and the keys are used.
+* Another target script? `client/target.lua` is unencrypted: add its resource name to `supportedSystems` and call its exports in `Target.addModels`, `Target.addGlobalVehicle` and `Target.removeAll`.
+
 <ScriptConfig scriptPath="fivem/tow-truck-with-winch-v2" />
 ## 4. Add a new vehicle
 
@@ -42,14 +69,14 @@ The script configures a new truck for you: `/towtruckcalibrate <model>` checks i
 
 ### 1. Enable Debug Mode
 
-* Edit `Config.debug = true` into the `config.lua` file.
+* Copy `config/_default.lock/global.lua` into `config/custom` and set `Config.debug = true` in the copy.
 * Restart the script with the server command: `ensure jo_towtruck`.
 
 ### 2. Run the configuration command
 
 * Stand on a flat ground and use `/towtruckcalibrate <model>` (example: `/towtruckcalibrate flatbed3`).
 * The truck spawns on you and its bed moves: the result is shown in notifications and in the F8 console.
-* Copy the configuration printed in the F8 console into the `config.lua` file. Example for the `flatbed3`:
+* Copy the configuration printed in the F8 console into your `config/custom/trucks.lua` (copied from `config/_default.lock/trucks.lua`). Example for the `flatbed3`:
 ```lua
 Trucks[`flatbed3`] = {
   winchBone = "misc_b",
@@ -108,6 +135,13 @@ The command asks you to press `SHIFT` to lower the bed, then gives the bones onl
 * Press `↑` to raise the bed.
 * **Done, the vehicle is untowed!**
 
+:::details Debug commands to repeat a winch test
+With `Config.debug = true`:
+* `/towtruckplace [distance] [lateral] [angle]`: places the vehicle behind the bed of the closest truck (default 8 m behind, 3 m on the right, 90 deg).
+* `/towtruckhook [bone]`: attaches the winch of the closest truck to the closest vehicle, without carrying the hook.
+* `/towtruckwind [seconds]`: winds the winch of the closest truck (default 20 s).
+:::
+
 ---
 
 ### 5. Optional parameters
@@ -162,7 +196,7 @@ You can turn on the script again with the same client event
 TriggerClientEvent('jo_towtruck:canUseTheScript', source, true)
 ```
 :::details Job lock on Esx
-Inside the ```config.lua```:
+Inside a new file of the `config/custom` folder (example: `config/custom/job.lua`):
 ```lua
 if not IsDuplicityVersion() then
   -- Set the valid jobs
@@ -187,7 +221,7 @@ end
 :::
 
 :::details Job lock on QBCore
-Inside the ```config.lua```:
+Inside a new file of the `config/custom` folder (example: `config/custom/job.lua`):
 ```lua
 if not IsDuplicityVersion() then
   -- Set the valid jobs
@@ -225,7 +259,7 @@ The state of every tow truck is stored in [state bags](https://docs.fivem.net/do
 | `jo_towtruck_windWinch` | `table` \| `nil` | `{ player = serverId, speed = number }` while the winch is winding (`speed > 0`) or unwinding (`speed < 0`) |
 
 #### Get the configuration of a truck
-Available on client and server side. Returns the `Trucks` entry of the model from the `config.lua`, or `nil` if the model isn't a configured tow truck. Optional values not set in the configuration are `nil` (defaults: `minBedPosition = 0.0`, `minWinchLength = 1.0`, `bedSpeed = 1.0`).
+Available on client and server side. Returns the `Trucks` entry of the model from `config/_default.lock/trucks.lua` or its copy in `config/custom`, or `nil` if the model isn't a configured tow truck. Optional values not set in the configuration are `nil` (defaults: `minBedPosition = 0.0`, `minWinchLength = 1.0`, `bedSpeed = 1.0`).
 ```lua
 local truckConfig = exports.jo_towtruck:GetTruckConfig(GetEntityModel(truck))
 -- or with the model name
