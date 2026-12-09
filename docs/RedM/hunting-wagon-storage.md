@@ -1,7 +1,7 @@
 # :deer: Hunting wagon Storage
 Documentation related to the `jo_hunterwagon` script.
 
-<BuyScript script="redm/hunting-wagon" />
+<BuyScript script="redm/hunting-wagon-v2" />
 
 ## 1. Installation
 `jo_hunterwagon` is a standalone script: it works with all the frameworks (VORP, RSG, RedEM:RP, …). It requires [`jo_libs`](https://github.com/Jump-On-Studios/RedM-jo_libs/releases/latest/download/jo_libs.zip) 2.18.1 or later.
@@ -47,4 +47,4 @@ Copy `config/_default.lock/global.lua` into `config/custom` and set `Config.Debu
 * `/spawnCarcass [model]`: spawns a dead animal in your arms (default: `a_c_deer_01`). An animal too heavy to carry stays on the ground in front of you
 
 ## 3. Configuration
-<ScriptConfig scriptPath="redm/hunting-wagon" />
+<ScriptConfig scriptPath="redm/hunting-wagon-v2" />
