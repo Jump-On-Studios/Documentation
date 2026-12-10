@@ -164,6 +164,12 @@ GroupClass:addSeparator(page)
 > The page number to add the separator to<br> defaults to 1.
 >
 
+#### Return Value
+
+Type : _[PromptClass](#promptclass-methods)_
+
+> The separator: hide or show it with `setVisible`, e.g. when the prompts around it are hidden.
+
 <!-- @include: ./slots/examples.md#client|GroupClass:addSeparator -->
 
 <!-- @include: ./slots/footers.md#client|GroupClass:addSeparator -->
