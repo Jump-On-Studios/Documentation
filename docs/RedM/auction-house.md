@@ -55,11 +55,15 @@ Approach the clerk and press `ENTER` to open the auction house. The interface is
 
 ### For players
 
+##### Buy and sell
+
 :::: tabs
 ::: tab 🛒 Buy
 1. Open the **Market** counter. Filter by category, search by name (`F`), choose between fixed prices and auctions, keep the auctions with a buy-now price, hide your own lots, and sort by newest, price or ending time.
 2. Select a lot to open its sheet. It shows the price per unit, the seller's remaining quantity and a market verdict against the median price exchanged.
 3. Choose the quantity, then select **Buy** and confirm.
+
+Some lots show a sheet written by the script that owns the item, such as a [house title deed](/RedM/housing#title-deed): a title, a description, a few fields and buttons (**Visit**, **Show on map**).
 
 The price is taken from your wallet at once. For a lot tagged **Trade**, the items asked are taken from your satchel instead. The items you bought wait in the chest of the auction house: open it to receive them.
 
@@ -117,6 +121,12 @@ The total is taken from your wallet (or the items from your satchel) when the or
 
 The items are taken from one stack of your satchel. The money, after commission, waits at the chest. For an order paid in items, the offered items wait in your chest instead, with no commission. Buy orders priced in money can be supplied in parts when partial trades are enabled. You cannot supply your own order unless the server allows it (`Config.canFulfillOwnOrder`).
 :::
+
+::::
+
+##### Follow your trades
+
+:::: tabs
 
 ::: tab 📦 Chest & money
 The chest next to the clerk is private to each character.
@@ -246,6 +256,61 @@ The hooks are stored by `jo_auction_house`: they are lost when `jo_auction_house
 Identity, distance, ownership, quantities and payment are always checked by the server, whatever a filter returns.
 :::
 
+### Integrating your items
+
+A resource that owns an item can describe its lots, add buttons to the lot sheet and withdraw the lots of an item that lost its value. The [Housing](/RedM/housing#title-deed) title deed uses all three.
+
+#### Describe your lots
+
+<Badge type="server" text="Server" /> Filter `listingDetails`
+
+Describes the lots of your own items: a title, a description, an image, up to 8 fields and up to 3 buttons. Return `details` unchanged for items that are not yours.
+
+It is called for each stack on the **Sell** counter (without buttons) and once at publication: the sheet is then stored with the lot and does not change. Too long texts or a wrong format discard the whole result, with an error in the server console; without a result, the `description` metadata of the item is shown (`Config.showMetadataDescription`).
+
+```lua
+-- @param details - false, or the result of a previous filter
+-- @param source - serverID of the player
+-- @param item - string: item name
+-- @param metadata - table: copy of the item metadata
+-- @param quantity - integer: units
+-- @return table|false
+exports.jo_auction_house:registerFilter("listingDetails", function(details, source, item, metadata, quantity)
+    if item ~= "my_item" then return details end
+    return {
+        resource = "my_resource",                -- required when there are buttons
+        label = "Abe's farmhouse",               -- 60 characters
+        description = "Furnished house near Valentine", -- 200 characters
+        image = "nui://my_resource/images/item.png", -- optional
+        fields = { { label = "Rooms", value = "5" } }, -- label 30, value 60 characters
+        actions = { { label = "Visit", event = "my_resource:visit", closeInterface = true } },
+    }
+end)
+```
+
+#### Add buttons to the lot sheet
+
+Each entry of `actions` above becomes a button. A button fires its event **on the server only**, for a player within 10 meters of the clerk, at most once every 2 seconds. Listen to it with `AddEventHandler`, never `RegisterNetEvent`, and check again everything that concerns your item:
+
+```lua
+AddEventHandler("my_resource:visit", function(source, listing, location)
+    -- listing: copy of the lot, with its metadata; location: { id, coords } of the auction house
+end)
+```
+
+#### Remove the lots of an invalid item
+
+<Badge type="server" text="Server" /> Export `removeListings`
+
+Removes every active lot of an item whose metadata holds all the given values, as `/auctionremove` does: the items go back to the seller's chest and the leading bid of an auction is refunded. Use it when your item lost its value (a cancelled deed, for example). A lot being bought or bid on at that moment is skipped, so keep refusing the invalid item in your own filters.
+
+```lua
+-- @param item - string: item name
+-- @param match - table: metadata values the lots must hold (compared as text), never empty
+-- @return integer: number of lots removed
+local removed = exports.jo_auction_house:removeListings("my_item", { houseId = 42 })
+```
+
 ### Actions
 
 [Actions](/DeveloperResources/actions) run after an operation has been saved. Their callbacks do not return a replacement value.
@@ -281,6 +346,17 @@ exports.jo_auction_house:registerAction("bidPlaced", function(listing, source, a
 end)
 ```
 
+#### <Badge type="server" text="Server" /> listingActionTriggered
+After a button of a lot sheet fired its event (see [Add buttons to the lot sheet](#add-buttons-to-the-lot-sheet)).
+
+```lua
+-- @param source - serverID of the player who clicked
+-- @param listing - table: copy of the lot
+-- @param actionIndex - integer: position of the button
+exports.jo_auction_house:registerAction("listingActionTriggered", function(source, listing, actionIndex)
+end)
+```
+
 #### <Badge type="server" text="Server" /> listingCancelled
 After the seller cancelled a lot. Expiry and `/auctionremove` do not trigger it.
 
@@ -298,6 +374,16 @@ After a fixed-price lot or an auction was saved and its items left the seller's 
 -- @param listing - table: the published lot; listing.type is "direct" or "auction"
 -- @param source - serverID of the seller
 exports.jo_auction_house:registerAction("listingPublished", function(listing, source)
+end)
+```
+
+#### <Badge type="server" text="Server" /> listingRemoved
+After each lot removed by [`removeListings`](#remove-the-lots-of-an-invalid-item).
+
+```lua
+-- @param listing - table: copy of the removed lot
+-- @param resource - string: the resource that called removeListings
+exports.jo_auction_house:registerAction("listingRemoved", function(listing, resource)
 end)
 ```
 
@@ -445,10 +531,11 @@ Before a lot or an auction is published and its items leave the seller's invento
 ```lua
 -- @param allowed - boolean: true
 -- @param source - serverID of the seller
--- @param data - table: { locationId, item, quantity, metadata, category, price, type, buyNowPrice }
+-- @param data - table: { locationId, item, quantity, metadata, category, price, type, buyNowPrice, expiresAt }
 --   price: jo.pricing copy of the lot total (or of the items asked), or the starting price of an auction
 --   type: "direct" or "auction"
 --   buyNowPrice: number|nil, the buy-now price of an auction
+--   expiresAt: integer, end of the lot (Unix time in seconds)
 -- @return boolean
 exports.jo_auction_house:registerFilter("canPublishListing", function(allowed, source, data)
     return allowed
