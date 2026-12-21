@@ -37,6 +37,7 @@ The script creates and updates all its database tables on startup.
 Two items may be needed in your inventory:
 
 - `house_key`: only if you enable the [key mode](#key-mode-or-access-list) (`Config.enableKeyMode`).
+- `house_deed`: the [title deed](#title-deed) item, needed while `Config.enableTitleDeed` is on (default). It must be usable.
 - `lockpick`: needed to [pick a lock](#_3-lockpicking), one is removed on each failure. Lockpicking is enabled by default. Many servers already have this item. Set `Config.lockpickItem = nil` to let players lockpick without any item, or `Config.enableLockpick = false` to remove lockpicking.
 
 :::: tabs
@@ -47,6 +48,9 @@ Add the missing items to your `items` database table:
 ```sql
 INSERT INTO `items` (`item`, `label`, `limit`, `can_remove`, `type`, `usable`, `groupId`, `desc`, `weight`)
 VALUES ('house_key', 'House key', '10', '1', 'item_standard', '0', '1', 'A house key', '0.10');
+
+INSERT INTO `items` (`item`, `label`, `limit`, `can_remove`, `type`, `usable`, `groupId`, `desc`, `weight`)
+VALUES ('house_deed', 'House title deed', '10', '1', 'item_standard', '1', '1', 'A house title deed', '0.10');
 
 INSERT INTO `items` (`item`, `label`, `limit`, `can_remove`, `type`, `usable`, `groupId`, `desc`, `weight`)
 VALUES ('lockpick', 'Lockpick', '5', '1', 'item_standard', '0', '1', 'A handy tool used for picking locks', '0.25');
@@ -67,6 +71,17 @@ house_key = {
     useable = false,
     shouldClose = false,
     description = "A house key"
+},
+house_deed = {
+    name = "house_deed",
+    label = "House title deed",
+    weight = 0,
+    type = "item",
+    image = "your_deed_image.png",
+    unique = true,
+    useable = true,
+    shouldClose = true,
+    description = "A house title deed"
 },
 lockpick = {
     name = "lockpick",
@@ -187,6 +202,8 @@ In `/houseManager` > **Manage houses**, choose the house, then:
 
 ### For players
 
+##### Your house
+
 :::: tabs
 
 ::: tab 🔍 Visit
@@ -261,6 +278,12 @@ Build mode is open to the owner and to the players allowed to add or edit furnit
 Each interior has a maximum number of furniture items, set in the configuration.
 :::
 
+::::
+
+##### Sharing, selling and other houses
+
+:::: tabs
+
 ::: tab 🔐 Share
 The way a house is shared depends on the server: see [Key mode or access list](#key-mode-or-access-list).
 
@@ -312,6 +335,7 @@ In the house menu, **Manage my house** offers, depending on the server settings:
 
   In both cases, the furniture is removed.
 - **List House for Resale** (sale houses only): set your own prices and choose to keep or remove the furniture. The house goes back on the market at once at these prices, and you are no longer its owner. When another player buys it, the price they pay is sent to you, or kept until your next connection if you are offline.
+- **Get the title deed** (sale houses only): turn the house into an item you can sell, for example at the [Auction House](/RedM/auction-house), or give. Whoever uses it becomes the owner: see [Title deed](#title-deed).
 
 The access list of a house is not cleared when its owner changes.
 :::
@@ -358,6 +382,25 @@ The tax applies to houses for sale on which the admin enabled it. The owner pays
 - A new buyer or a transferee never inherits the tax debt of the previous owner.
 
 The amounts, periods and limits are in the configuration (`tax.lua`).
+
+#### Title deed
+
+The owner of a house **for sale** can turn it into an item, the title deed, and sell or give it like any item. Whoever uses it becomes the owner.
+
+1. In the house menu, **Manage my house** > **Get the title deed** (hold Enter 1 s). The deed may have a price.
+2. While the deed is out, the owner still lives in the house, but its furniture is locked and the house can be neither sold back, transferred, listed for resale nor rented. Nobody else can buy or visit it.
+3. The player who uses the deed from their inventory becomes the owner: the furniture and the storage are kept, the access list is cleared and the lock changes. An overdue tax must be paid at that moment.
+
+The owner cancels the deed by using it, or with **Cancel the title deed** while carrying it. An admin cancels it with T in `/houseManager`, or with `/cancelHouseDeed <house id>` from the server console or with the ACE permission `jo_housing.admin`. The house ID is written on the deed. A deed expires after `Config.titleDeedValidityDays`; a cancelled or expired deed is worthless.
+
+##### At the Auction House
+
+With the [Auction House](/RedM/auction-house) running, a deed sells there with a sheet describing the house and two buttons:
+
+- **Show on map**: a route and a temporary blip to the house.
+- **Visit**: the player visits the house in a private instance for a few minutes, then comes back to the counter (hold R, leave the house, or wait). Storage, wardrobe, build mode and doors are not available during the visit.
+
+Deeds that would expire before the end of the sale, deeds asked or offered in barter and buy orders of deeds are refused. The lots of a cancelled or expired deed are removed.
 
 ## 3. Lockpicking
 
@@ -689,6 +732,52 @@ exports.jo_housing:registerAction("houseCreated", function(source, house)
 end)
 ```
 
+#### <Badge type="server" text="Server" /> houseDeedCancelled
+When the [title deed](#title-deed) of a house is cancelled, by its owner or by an admin.
+
+```lua
+-- @param source - serverID of the player, 0 from the server console
+-- @param house - the house object
+-- @param byAdmin - true when an admin cancelled it
+exports.jo_housing:registerAction("houseDeedCancelled", function(source, house, byAdmin)
+    -- Your code here
+end)
+```
+
+#### <Badge type="server" text="Server" /> houseDeedExpired
+When an expired title deed is taken out of circulation. Expiry is applied when the house is used (menu opened, deed checked) and at startup, not at the exact date.
+
+```lua
+-- @param house - the house object
+-- @param hadOwner - false when the house lost its owner while the deed was out (back on the market, furniture removed)
+exports.jo_housing:registerAction("houseDeedExpired", function(house, hadOwner)
+    -- Your code here
+end)
+```
+
+#### <Badge type="server" text="Server" /> houseDeedIssued
+When the owner received the title deed of the house.
+
+```lua
+-- @param source - serverID of the owner
+-- @param house - the house object
+exports.jo_housing:registerAction("houseDeedIssued", function(source, house)
+    -- Your code here
+end)
+```
+
+#### <Badge type="server" text="Server" /> houseDeedRedeemed
+When a player used a title deed and became the owner. [`houseOwnerChanged`](#houseownerchanged) also fires, with the reason `deedRedeemed`.
+
+```lua
+-- @param source - serverID of the new owner
+-- @param house - the house object
+-- @param previousOwner - the previous owner ({ identifier, charid, ... }), or false
+exports.jo_housing:registerAction("houseDeedRedeemed", function(source, house, previousOwner)
+    -- Your code here
+end)
+```
+
 #### <Badge type="server" text="Server" /> houseDeleted
 When a house is deleted with `/houseManager`.
 
@@ -800,6 +889,7 @@ Every time the owner of a house changes, whatever the reason. Use it to react to
 | `adminRemoved` | An admin removed the owner |
 | `rentExpired` | The rent expired and the grace period is over |
 | `taxEvicted` | The owner was evicted for unpaid tax |
+| `deedRedeemed` | A player used the [title deed](#title-deed) of the house |
 | `removed` | Any other removal of the owner |
 
 ```lua
@@ -1211,6 +1301,21 @@ exports.jo_housing:registerFilter("canGetPlayersAccessibilityList", function(can
 end)
 ```
 
+#### <Badge type="server" text="Server" /> canIssueHouseDeed
+Before the owner gets the [title deed](#title-deed). The contract, the ownership, the deed already out and an overdue tax are checked anyway.
+
+```lua
+-- @param canIssue - false when the owner cannot pay
+-- @param source - serverID of the owner
+-- @param houseId - ID of the house
+-- @param price - the price to pay, or false when the deed is free
+-- @param priceIndex - index of the chosen price
+-- @return boolean
+exports.jo_housing:registerFilter("canIssueHouseDeed", function(canIssue, source, houseId, price, priceIndex)
+    return canIssue
+end)
+```
+
 #### <Badge type="server" text="Server" /> canListHouseForResale
 Before the owner lists a house for resale, once its prices are validated.
 
@@ -1339,6 +1444,19 @@ Before a piece of furniture is paid and placed.
 -- @return boolean
 exports.jo_housing:registerFilter("canPlaceFurniture", function(canPlace, source, furniture, houseId, relPos, relRot, price, priceIndex, categoryKey)
     return canPlace
+end)
+```
+
+#### <Badge type="server" text="Server" /> canRedeemHouseDeed
+Before a valid title deed makes its bearer the owner. The token and the validity of the deed are checked anyway.
+
+```lua
+-- @param canRedeem - true by default
+-- @param source - serverID of the bearer
+-- @param houseId - ID of the house
+-- @return boolean
+exports.jo_housing:registerFilter("canRedeemHouseDeed", function(canRedeem, source, houseId)
+    return canRedeem
 end)
 ```
 
@@ -1529,6 +1647,24 @@ Whether a player may open `/houseManager`. It only protects the command: protect
 -- @return boolean
 exports.jo_housing:registerFilter("canUseHouseManagerCommand", function(canUse, source)
     return canUse and exports.your_permission_system:isAdmin(source)
+end)
+```
+
+#### <Badge type="server" text="Server" /> canVisitHouseFromAuction
+Before a player visits a house from its title deed lot at the [Auction House](/RedM/auction-house). A valid deed, `Config.deedAllowVisit`, a player alive, not already visiting and not inside a `Shell` house are checked anyway. No combat check is built in: add one here, for example.
+
+```lua
+-- @param canVisit - true by default
+-- @param source - serverID of the player
+-- @param houseId - ID of the house
+-- @param listing - copy of the auction house lot
+-- @return boolean
+exports.jo_housing:registerFilter("canVisitHouseFromAuction", function(canVisit, source, houseId, listing)
+    -- ex: no visit right after a fight
+    if exports.your_combat_script:isInCombat(source) then
+        return false
+    end
+    return canVisit
 end)
 ```
 
