@@ -249,6 +249,7 @@ export default defineConfig({
             text: "Cash register Robbery",
             link: "/RedM/cash-register-robbery",
           },
+          { text: "🤠 Character Creator", link: "/RedM/character-creator" },
           {
             icon: "/images/chest.webp",
             text: "Chest Anywhere",
