@@ -1,6 +1,32 @@
 
 ## JO Functions
 
+### jo.emit.registerDispatch()
+
+<!-- @include: ./slots/headers.md#server|jo.emit.registerDispatch -->
+
+Allow the clients to trigger an event on other clients with `jo.emit.triggerClient`. Undeclared events are refused <br>
+
+<!-- @include: ./slots/descriptions.md#server|jo.emit.registerDispatch -->
+
+#### Syntax
+
+```lua
+jo.emit.registerDispatch(eventName)
+```
+
+#### Parameters
+
+`eventName` : _string_
+> The event name
+>
+
+<!-- @include: ./slots/examples.md#server|jo.emit.registerDispatch -->
+
+<!-- @include: ./slots/footers.md#server|jo.emit.registerDispatch -->
+
+---
+
 ### jo.emit.triggerClient()
 
 <!-- @include: ./slots/headers.md#server|jo.emit.triggerClient -->
