@@ -8,6 +8,20 @@ print(jo.emit.isEventInProgress('YourEventName'))
 <!-- #endregion client|jo.emit.isEventInProgress -->
 
 
+<!-- #region client|jo.emit.triggerClient -->
+#### Example
+```lua
+-- server side
+jo.emit.registerDispatch('YourEventName')
+
+-- client side
+local data = "MyData"
+jo.emit.triggerClient('YourEventName', -1, data)
+
+```
+<!-- #endregion client|jo.emit.triggerClient -->
+
+
 <!-- #region client|jo.emit.triggerServer -->
 #### Example
 ```lua
@@ -38,6 +52,15 @@ jo.emit.updateBps(3000)
 
 ```
 <!-- #endregion client|jo.emit.updateBps -->
+
+
+<!-- #region server|jo.emit.registerDispatch -->
+#### Example
+```lua
+jo.emit.registerDispatch('YourEventName')
+
+```
+<!-- #endregion server|jo.emit.registerDispatch -->
 
 
 <!-- #region server|jo.emit.triggerClient -->
