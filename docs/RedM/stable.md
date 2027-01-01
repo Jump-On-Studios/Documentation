@@ -670,6 +670,26 @@ exports to get the wagon datas
 exports.kd_stable:getWagons(wagonID)
 ```
 
+#### <Badge type="server" text="Server" /> Get saddlebag inventory
+exports to get the ID of a horse's saddlebag inventory. The inventory is created if it doesn't exist yet. Useful for inventories that open the saddlebag themselves, like the saddle button of `vorp_inventory` v2
+```lua
+-- @param horse - horse entity
+-- @param charid - character ID of the player opening the saddlebag (optional, checked when Config.saddlebagMod = 1)
+-- @return inventory ID, or nil if the horse has no saddlebag, if Config.saddlebagMod = 0 or if Config.OpenSaddlebag is used
+exports.kd_stable:getSaddlebagInventory(horse, charid)
+```
+
+::: details Saddle button of vorp_inventory v2
+In `vorp_inventory/config/config_server.lua`, replace the `CONFIG.OPEN_SADDLE` function:
+```lua
+CONFIG.OPEN_SADDLE = function(charid, model, entity, netid)
+    -- don't return nil: vorp_inventory would open the player's inventory
+    return exports.kd_stable:getSaddlebagInventory(entity, charid) or "none"
+end
+```
+The saddle button only works when the player is on the horse.
+:::
+
 
 
 ### Actions
@@ -1174,7 +1194,7 @@ Fires when player opens a saddlebag
 -- saddlebagConfig.maxSlots
 -- saddlebagConfig.maxWeight
 -- @param hash - saddlebag component hash
--- @param source - serverID of the player
+-- @param source - serverID of the player (nil when the inventory is created by the getSaddlebagInventory export)
 -- @param horseID - ID of the horse
 -- @paran invName - ID of the inventory
 exports.kd_stable:registerFilter('updateSaddlebagConfig', function(saddlebagConfig,hash,source, horseID, invName)
